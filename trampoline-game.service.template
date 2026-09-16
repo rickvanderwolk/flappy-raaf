@@ -1,0 +1,38 @@
+[Unit]
+Description=Flappy Raaf
+After=multi-user.target
+
+[Service]
+Type=simple
+User={{USER}}
+WorkingDirectory={{INSTALL_DIR}}
+Environment="HOME={{HOME_DIR}}"
+Environment="PATH={{INSTALL_DIR}}/venv/bin:/usr/local/bin:/usr/bin:/bin"
+Environment="LC_ALL=C.UTF-8"
+Environment="LANG=C.UTF-8"
+# Rechtstreeks naar het scherm tekenen, zonder desktop.
+Environment="SDL_VIDEODRIVER=kmsdrm"
+# Zonder deze twee start het spel zonder klagen, meldt het de juiste resolutie
+# en blijft het scherm zwart: SDL valt dan terug op de software renderer en die
+# kan niets in een GBM-buffer zetten. opengles2 is de V3D van de Pi.
+# RENDER_DRIVER geldt voor de renderer die het spel zelf aanvraagt (SCALED),
+# FRAMEBUFFER_ACCELERATION voor de renderer die SDL er intern onder zet.
+Environment="SDL_RENDER_DRIVER=opengles2"
+Environment="SDL_FRAMEBUFFER_ACCELERATION=opengles2"
+# Draai je wel een desktop, haal die twee regels dan weg. Onder X wordt het
+#   Environment="DISPLAY=:0"
+# en onder Wayland (standaard op Bookworm en Trixie)
+#   Environment="WAYLAND_DISPLAY=wayland-0"
+#   Environment="XDG_RUNTIME_DIR=/run/user/1000"
+# Volume bij elke start openzetten. alsa-restore doet dit normaal bij het
+# opstarten, maar dat gaat op een Lite-installatie geregeld mis en dan sta je
+# op de locatie met een stom spel. Faalt het, dan start het spel gewoon door.
+ExecStartPre=-/bin/bash {{INSTALL_DIR}}/volume.sh
+ExecStart={{INSTALL_DIR}}/venv/bin/python {{INSTALL_DIR}}/game.py
+Restart=on-failure
+RestartSec=5s
+# Toegang tot beeldscherm, GPIO en geluid
+SupplementaryGroups=video render input gpio spi audio
+
+[Install]
+WantedBy=multi-user.target

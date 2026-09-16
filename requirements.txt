@@ -1,0 +1,13 @@
+# Flappy Raaf
+pygame>=2.5.0
+
+# Op de Raspberry Pi wordt deze regel door setup.sh overgeslagen: daar komt
+# pygame uit apt (python3-pygame). De pip-wheel levert namelijk zijn eigen SDL
+# mee, gebouwd voor X11 en Wayland, zonder kmsdrm-backend. Zonder desktop
+# faalt die met "kmsdrm not available" en blijft het scherm zwart. De
+# apt-versie linkt tegen de SDL van het systeem en kan wel rechtstreeks naar
+# het scherm tekenen.
+
+# De GPIO/SPI libraries komen op de Raspberry Pi ook uit apt (zie setup.sh),
+# omdat die daar betrouwbaarder zijn dan een pip build:
+#   python3-gpiozero  python3-lgpio  python3-spidev

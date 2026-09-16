@@ -1,0 +1,6 @@
+venv/
+__pycache__/
+*.pyc
+highscore.json
+trampoline-game.service
+.DS_Store
