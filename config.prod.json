@@ -1,0 +1,100 @@
+{
+  "_comment": "Trampoline Game configuratie. Wissel tussen toetsenbord en piezo sensor met input.backend",
+  "input": {
+    "backend": "gpio",
+    "_backend_options": "keyboard | gpio | adc | auto  (auto = probeer gpio, anders adc, anders keyboard)",
+    "keyboard": {
+      "key": "space"
+    },
+    "gpio": {
+      "_comment": "Voor een piezo MODULE met digitale uitgang (DO). Gevoeligheid stel je in met het potmetertje op de module.",
+      "pin": 17,
+      "_pin_comment": "BCM nummer. GPIO17 = fysieke pin 11.",
+      "pull": "down",
+      "_pull_options": "down | up | none",
+      "active_high": true,
+      "_active_high_comment": "false als de module juist LOW wordt bij een tik",
+      "bounce_ms": 3
+    },
+    "adc": {
+      "_comment": "Voor een ANALOOG signaal (AO pin of losse piezo schijf) via een MCP3008 op SPI.",
+      "spi_bus": 0,
+      "spi_device": 0,
+      "channel": 0,
+      "sample_rate_hz": 800
+    }
+  },
+  "detection": {
+    "_comment": "Alleen relevant voor de adc backend. Bij gpio bepaalt het potmetertje op de module de drempel.",
+    "threshold": 0.12,
+    "_threshold_comment": "0.0 - 1.0. Hoger = minder gevoelig. Stel in met: python3 monitor.py --calibrate",
+    "release": 0.05,
+    "_release_comment": "Signaal moet hier weer onder zakken voor de volgende sprong telt",
+    "cooldown_ratio": 0.65,
+    "_cooldown_ratio_comment": "De cooldown als deel van het gemeten sprongritme van de speler. Een vast getal in ms kan niet kloppen voor iedereen: een kind bouncet rond 0.5s en zou met 400 ms zijn eigen sprongen weggegooid zien worden, terwijl bij iemand van 1.0s het natrillen er juist ruim onderdoor glipt. Gemeten op een echte trampoline moet hij twee dingen dekken: het natrillen van het frame (rond 0.57 keer het ritme) en de contacttijd van een diepe stuit, want een landing geeft een tik bij het aankomen en nog een bij het gelanceerd worden. Echte sprongen gaan lager dan je denkt: vlak na een pauze stuiter je klein en snel om weer op gang te komen, en dan zit je op 0.71 keer je normale ritme. Hoger dan 0.65 gooit die opstartsprongen weg. Alleen gebruikt als game.auto_tempo aanstaat; anders geldt cooldown_ms.",
+    "cooldown_ms": 400,
+    "_cooldown_comment": "Minimale tijd tussen twee sprongen. Voorkomt dubbeltellingen door natrillen. Gemeten op een echte trampoline liggen natrillingen rond 0.25-0.32s na de landing en echte sprongen op 0.54s en hoger; 400 ms valt netjes in dat gat. Mis je sprongen, dan is niet dit getal maar het potmetertje te ongevoelig.",
+    "auto_baseline": true,
+    "baseline_alpha": 0.002,
+    "strength_max": 0.5,
+    "_strength_max_comment": "Signaalniveau dat telt als een maximaal harde sprong",
+    "peak_window_ms": 25,
+    "_peak_window_comment": "Zo lang wordt na de drempel doorgemeten om de piekhoogte (= hoe hard er gesprongen is) te bepalen. 0 = meteen afvuren, laagste vertraging, maar dan is kracht niet bruikbaar."
+  },
+  "game": {
+    "gravity": 650,
+    "flap_speed": 350,
+    "_flap_speed_comment": "Hoe hard het vogeltje omhoog schiet bij een sprong",
+    "use_strength": false,
+    "_use_strength_comment": "true = harder springen op de trampoline is hoger vliegen (alleen zinvol met adc backend)",
+    "flap_speed_min": 280,
+    "flap_speed_max": 430,
+    "max_fall_speed": 210,
+    "_max_fall_speed_comment": "Bewust lager dan flap_speed. Ligt hij hoger, dan val je bij een overgeslagen sprong in een keer bijna het hele scherm door en valt er niets te sturen: je zweeft tegen het plafond of je ligt op de grond. Lager maakt zakken een glijvlucht.",
+    "arc_height": 97,
+    "_arc_height_comment": "Hoeveel pixels de vogel per trampolinesprong stijgt en weer zakt. Dit is de 'hoe hard merk ik mijn sprong'-knop: hoger maakt alles kordater zonder je ritme te veranderen, want gravity en flap_speed schalen samen mee. 97 op een veld van 720 is subtiel; 140 a 160 speelt een stuk directer.",
+    "tempo_bias": 1.15,
+    "_tempo_bias_comment": "Hoeveel trager het neutrale punt ligt dan het gemeten ritme van de speler. 1.0 = neutraal op je eigen ritme, en dan is doorbouncen zweven en moet je sneller gaan springen om te stijgen - net de kant die op een trampoline het moeilijkst is. Met 1.15 wordt doorbouncen stijgen, iets hoger springen hangen, hoog en traag zakken en ophouden hard zakken - alle vier bereikbaar. Bij 1.25 stijgt zelfs hoger springen nog, en is helemaal ophouden je enige weg naar beneden. Hoger = het spel duwt je harder omhoog.",
+    "auto_tempo": true,
+    "_auto_tempo_comment": "true = het spel meet bij elke beurt de eerste sprongen en stemt gravity, flap_speed en de snelheidsgrenzen daarop af. Nodig zodra er verschillende mensen spelen: een kind bouncet rond 0.5s, een volwassene rond 0.6-0.7s, wie dieper in het doek zakt rond 1.0s. Op een vaste afstelling heeft de helft geen controle. Werkt niet met de toetsenbord-backend, want daar heb je geen eigen ritme.",
+    "warmup_jumps": 6,
+    "_warmup_jumps_comment": "Zoveel sprongen meet hij voor het spel begint. Minder = sneller starten, meer = betrouwbaarder ritme.",
+    "warmup_timeout_ms": 20000,
+    "_warmup_timeout_comment": "Duurt het meten langer, dan begint hij toch, op de afstelling uit dit bestand.",
+    "pipe_speed": 150,
+    "pipe_gap": 300,
+    "pipe_spacing": 460,
+    "max_gap_step": 130,
+    "_max_gap_step_comment": "Hoeveel het gat maximaal verspringt t.o.v. de vorige pijp. Op een trampoline kun je maar ongeveer 1x per seconde 'klapperen', dus grote sprongen in hoogte zijn niet te halen.",
+    "_tempo_comment": "Standaard afgestemd op ongeveer 1 trampolinesprong per seconde. Sneller spel = pipe_speed omhoog.",
+    "speed_per_point": 1.5,
+    "max_pipe_speed": 260,
+    "gap_shrink_per_point": 0.8,
+    "min_pipe_gap": 240,
+    "min_playroom": 90,
+    "_min_playroom_comment": "Hoeveel px je ernaast mag zitten bij het krapste gat. Dit is het getal dat bepaalt of een gat te halen is, niet pipe_gap zelf: je boog (arc_height) en de vogel (48 px) zitten er namelijk in. Het spel rekt pipe_gap en min_pipe_gap zo nodig op om dit te halen, dus verhoog je arc_height, dan groeien de gaten vanzelf mee.",
+    "restart_delay_ms": 1000,
+    "_restart_delay_comment": "Wachttijd na game over, zodat natrillen van de trampoline niet meteen herstart"
+  },
+  "display": {
+    "theme": "ravenstein-dag",
+    "_theme_options": "ravenstein-dag (raaf boven het zonnige vestingstadje) | ravenstein (hetzelfde stadje in silhouet, avondlicht) | klassiek (geel vogeltje, groene pijpen)",
+    "fullscreen": true,
+    "width": 1280,
+    "height": 720,
+    "_size_comment": "Alleen gebruikt als fullscreen false is",
+    "fps": 60,
+    "show_debug": false,
+    "_show_debug_comment": "Debug overlay met live sensorbalk. In het spel aan/uit met toets D.",
+    "hide_mouse": true
+  },
+  "sound": {
+    "enabled": true,
+    "style": "trampoline",
+    "_style_options": "trampoline (boing, zoals je van een trampoline verwacht) | piep (nette korte piepjes)"
+  },
+  "controls": {
+    "keyboard_always_works": true,
+    "_keyboard_always_works_comment": "Spatiebalk blijft ook werken als de sensor actief is. Handig om te testen."
+  }
+}
