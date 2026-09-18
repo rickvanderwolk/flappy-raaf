@@ -2,11 +2,9 @@
 # Start Flappy Raaf.
 #
 #   ./start.sh                    spelen met de instellingen uit config.json
-#   ./start.sh --backend gpio     eenmalig de piezo module gebruiken
-#   ./start.sh --windowed --debug in een venster, met de sensorbalk erbij
+#   ./start.sh --backend sim      gesimuleerde springer: spatie en pijltjes
+#   ./start.sh --windowed --debug in een venster, met de meter erbij
 #   ./start.sh --monitor          sensor live uitlezen, zonder spel
-#   ./start.sh --calibrate        drempel automatisch bepalen
-#   ./start.sh --tempo 1.2        spel afstemmen op 1.2s per trampolinesprong
 
 set -e
 
@@ -26,14 +24,6 @@ for arg in "$@"; do
     case "$arg" in
         --monitor)
             SCRIPT=monitor.py
-            ;;
-        --calibrate)
-            SCRIPT=monitor.py
-            ARGS+=("--calibrate")
-            ;;
-        --tempo)
-            SCRIPT=monitor.py
-            ARGS+=("--tempo")
             ;;
         *)
             ARGS+=("$arg")

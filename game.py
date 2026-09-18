@@ -2,23 +2,23 @@
 """Start Flappy Raaf.
 
   python3 game.py                    spelen met de instellingen uit config.json
-  python3 game.py --backend keyboard spatiebalk in plaats van de sensor
-  python3 game.py --backend gpio     piezo module op een GPIO pin
-  python3 game.py --windowed --debug in een venster, met de sensorbalk zichtbaar
+  python3 game.py --backend sim      gesimuleerde springer (spatie en pijltjes)
+  python3 game.py --windowed --debug in een venster, met de meter zichtbaar
 """
 
 import argparse
 import platform
 import sys
 
+from jump.bounce import make_tracker
 from jump.config import Config
-from jump.sensors import create_sensor, make_detector
+from jump.sensors import create_sensor
 
 
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(description="Flappy Raaf")
     parser.add_argument("--config", default=None, help="pad naar config.json")
-    parser.add_argument("--backend", choices=["keyboard", "gpio", "adc", "auto"],
+    parser.add_argument("--backend", choices=["ultrasonic", "sim"],
                         help="overschrijft input.backend uit de config")
     parser.add_argument("--windowed", action="store_true", help="niet fullscreen")
     parser.add_argument("--fullscreen", action="store_true", help="forceer fullscreen")
@@ -36,8 +36,8 @@ def main(argv=None):
     args = parse_args(argv)
     config = Config.load(args.config)
 
-    # Eenmalige vlaggen: persist=False, zodat ze niet in config.json belanden
-    # als je later in het spel op S drukt om de drempel te bewaren.
+    # Eenmalige vlaggen: persist=False, zodat ze nooit per ongeluk in
+    # config.json belanden als die later wordt opgeslagen.
     if args.windowed:
         config.set("display.fullscreen", False, persist=False)
     if args.fullscreen:
@@ -64,17 +64,20 @@ def main(argv=None):
 
     print("Flappy Raaf")
     sensor, notes = create_sensor(config, backend=args.backend, keyboard_source="pygame")
-    detector = make_detector(config, sensor)
+    tracker = make_tracker(config)
     for note in notes:
         print("  ! %s" % note)
     print("  invoer     : %s" % sensor.describe())
-    if detector.impulse_mode and sensor.name == "gpio":
-        print("  gevoeligheid: via het potmetertje op de module")
-    elif not detector.impulse_mode:
-        print("  drempel    : %.3f (pijltjes in het spel om bij te stellen, S om te bewaren)" % detector.threshold)
-    print("  cooldown   : %d ms" % int(detector.cooldown * 1000))
+    print("  landing    : doek %.1f cm dieper dan in rust (contact vanaf %.1f cm)"
+          % (tracker.min_bounce_cm, tracker.contact_cm))
+    if config.get("control.mode", "flap") == "level":
+        besturing = "level, %s" % ("op het diepste punt voorspellen" if config.get("control.predict", True)
+                                   else "op de gemeten sprong")
+    else:
+        besturing = "flap: elke sprong een wipje, harder is stijgen, zachter is zakken"
+    print("  besturing  : %s" % besturing)
     print("  thema      : %s" % config.get("display.theme"))
-    print("  toetsen    : spatie = springen, D = meter, F = volledig scherm, Esc = stoppen")
+    print("  toetsen    : D = meter, F = volledig scherm, Esc = stoppen")
     if forced_window:
         print("  venster    : geen Linux/Pi, dus in een venster gestart (F of --fullscreen)")
 
@@ -85,7 +88,7 @@ def main(argv=None):
         return 1
 
     try:
-        FlappyGame(config, sensor, detector).run()
+        FlappyGame(config, sensor, tracker).run()
     except KeyboardInterrupt:
         pass
     finally:
