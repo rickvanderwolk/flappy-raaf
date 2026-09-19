@@ -69,10 +69,30 @@ Een meetfout (een gemiste landing, of iemand die eraf stapt terwijl een ander
 opstapt) lijkt een sprong van 70 à 80 cm. Alles boven drie keer je normale
 sprong telt niet, en wat de raaf in de lucht al kreeg gaat terug.
 
-Spring je na game over gewoon door, dan ben je dezelfde speler en begint het
-spel meteen. Hing het doek na game over een seconde leeg, of heeft er 5
-seconden niemand gesprongen, dan meet het spel de volgende speler opnieuw.
-Op het doek stappen en stilstaan telt daarbij niet als springen.
+**Na game over: op het doek blijven is dezelfde speler, eraf gaan betekent
+dat je beurt voorbij is.**
+
+| na game over | wat er gebeurt |
+| --- | --- |
+| je springt gewoon door | 3 s uitrusten, dan meteen verder, zonder meten |
+| je blijft staan, leest je score, en springt weer | zelfde speler, meteen verder. Tot een halve minuut stilstaan; daarna denkt de sensor dat hij verschoven is en telt het doek als leeg |
+| je stapt eraf (0,7 s leeg doek) | er staat "VOLGENDE SPELER: SPRING MAAR!"; wie dan springt, wordt gemeten |
+| het doek blijft 8 s leeg | terug naar het beginscherm, waar de raaf de volgende lokt |
+
+Een leeg doek meet de sensor betrouwbaar: iemand die erop staat drukt het een
+paar cm in, de ruis is 0,3 cm. "Eraf" telt pas na 0,7 s leeg, of na
+anderhalf keer je langste vlucht als die langer is, zodat een hoge sprong
+nooit per ongeluk "eraf" wordt. Op het doek stappen en stilstaan telt niet
+als springen: pas bij je eerste echte sprong begint het.
+
+Vergist het spel zich, dan herstelt het zich vanzelf:
+
+- Denkt het dat je eraf was terwijl je er stond, dan word je opnieuw gemeten.
+- Ziet het een wissel niet (de volgende stapte al op terwijl de vorige er nog
+  stond), dan zijn de eerste drie sprongen in de aanloop, voor de eerste
+  toren, een controle. Liggen die meer dan 35% naast de onthouden normale
+  sprong, dan neemt het spel ze over. In de simulatie werd zo 47 van 50 keer
+  een gemiste wissel hersteld, en een doorspringende speler nooit ten onrechte.
 
 Onder de score staat hoe hoog je laatste sprong was, en bij game over je
 hoogste sprong.
@@ -340,7 +360,6 @@ Alles in `config.json` onder `control`, met uitleg per regel:
 | `fall_ms` | hoe snel de raaf zakt als je stopt: eerst rustig, steeds iets sneller, in zoveel ms van het midden tot de grond |
 | `response_ms` | hoe lang de raaf over een hoogteverandering doet. Korter is directer, maar schokkeriger |
 | `warmup_jumps` | hoeveel sprongen hij minstens meet bij een nieuwe speler |
-| `same_player_ms` | binnen deze pauze na game over blijf je dezelfde speler |
 
 ## 🧪 Zonder trampoline
 

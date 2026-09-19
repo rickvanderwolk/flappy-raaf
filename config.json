@@ -40,9 +40,7 @@
     "_warmup_jumps_comment": "Zoveel sprongen meet het spel bij een nieuwe speler om te weten wat 'normaal' is. De eerste telt niet mee, dat is een aanloopje.",
     "warmup_timeout_ms": 20000,
     "_warmup_timeout_comment": "Duurt het meten langer, dan begint hij toch, met default_reference_cm als normale sprong (12: een gewone sprong op een mini-trampoline). Die schuift daarna met je eigen sprongen mee.",
-    "default_reference_cm": 12,
-    "same_player_ms": 5000,
-    "_same_player_comment": "Springt iemand na game over binnen deze tijd door, dan is het dezelfde speler en slaat het spel het meten over."
+    "default_reference_cm": 12
   },
   "game": {
     "pipe_speed": 150,

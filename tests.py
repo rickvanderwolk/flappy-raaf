@@ -530,14 +530,69 @@ class GameControlTest(GameTestBase):
         self.play(spel, sim, 3.0)
         self.assertEqual(spel.state, "warmup")
 
-    def test_nieuwe_speler_na_een_pauze_wordt_opnieuw_gemeten(self):
+    def test_blijven_staan_na_game_over_is_dezelfde_speler(self):
+        """Wie na game over op het doek blijft staan en rustig zijn score leest,
+        hoeft daarna niet opnieuw in te springen."""
         spel, sim = self.warm()
         sim.toggle()
         self.play(spel, sim, 10.0)
         self.assertEqual(spel.state, "dead")
+        self.assertFalse(spel._left_after_death)
         sim.toggle()
         self.play(spel, sim, 3.0)
-        self.assertEqual(spel.state, "warmup")
+        self.assertEqual(spel.state, "playing")
+
+    def test_gemiste_wissel_herstelt_zich_in_de_aanloop(self):
+        """Een kind stapt op terwijl de volwassene er nog staat: het doek is nooit
+        leeg, dus het spel denkt dat het dezelfde speler is. Na drie sprongen in
+        de aanloop ziet het dat die veel lager springen, en neemt het ze over."""
+        spel, sim = self.warm(target=11.0)
+        with mock.patch.object(flappy.time, "monotonic", lambda: spel.clock_now):
+            spel.die()
+        sim.target_height = 6.0                      # het kind springt door
+        self.play(spel, sim, spel.restart_delay + 0.5)
+        self.play_until(spel, sim, lambda s, m: s.state == "playing")
+        self.assertIsNotNone(spel._check, "er wordt niet gecontroleerd")
+        self.play(spel, sim, 3.0)
+        self.assertIsNone(spel._check)
+        self.assertAlmostEqual(spel.reference, 6.0, delta=1.5)
+        self.assertIn("6 cm", spel.toast)
+        self.assertEqual(spel.score, 0, "gecorrigeerd voor de eerste toren")
+
+    def test_zelfde_speler_houdt_zijn_normaal(self):
+        spel, sim = self.warm(target=11.0)
+        voor = spel.reference
+        with mock.patch.object(flappy.time, "monotonic", lambda: spel.clock_now):
+            spel.die()
+        self.play(spel, sim, spel.restart_delay + 0.5)
+        self.play_until(spel, sim, lambda s, m: s.state == "playing")
+        spel.toast = ""
+        self.play(spel, sim, 3.0)
+        self.assertIsNone(spel._check)
+        self.assertAlmostEqual(spel.reference, voor, delta=0.15 * voor)
+        self.assertEqual(spel.toast, "")
+
+    def test_eraf_telt_pas_na_je_langste_vlucht(self):
+        """Op een grote trampoline duurt een hoge sprong langer dan 0,7 s; die
+        mag nooit als eraf stappen tellen."""
+        spel, sim = self.warm()
+        spel._flight_times.clear()
+        self.assertEqual(spel.left_mat_s(), flappy.LEFT_MAT_S)
+        spel._flight_times.extend([0.3, 0.8, 0.4])
+        self.assertAlmostEqual(spel.left_mat_s(), 1.2)
+
+    def test_eraf_is_volgende_speler_en_later_het_beginscherm(self):
+        spel, sim = self.warm()
+        with mock.patch.object(flappy.time, "monotonic", lambda: spel.clock_now):
+            spel.die()
+        sim.toggle()
+        self.play_until(spel, sim, lambda s, m: m._phase in ("neerkomen", "staan"))
+        sim._phase, sim._phase_t = "leeg", 0.0      # eraf
+        self.play(spel, sim, 1.0)
+        self.assertTrue(spel._left_after_death, "volgende speler: spring maar")
+        self.assertEqual(spel.state, "dead")
+        self.play(spel, sim, flappy.EMPTY_TO_MENU_S)
+        self.assertEqual(spel.state, "menu")
 
     def test_opstappen_en_stilstaan_is_geen_doorspringen(self):
         """Een nieuwe speler die na game over opstapt en even stilstaat moet

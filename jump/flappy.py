@@ -107,14 +107,39 @@ WARMUP_STEADY = 1.2
 # terwijl je gewoon doorspringt.
 NORMAL_OVER_JUMPS = 15
 
-# Na game over zo lang niemand op het doek: dan is wie daarna springt een
-# nieuwe speler, ook als die snel is. Anders krijgt een kind de afstelling
-# van de volwassene voor hem. Langer dan een sprong in de lucht duurt.
-LEFT_MAT_S = 1.0
+# Na game over: op het doek blijven is dezelfde speler, eraf gaan betekent dat
+# je beurt voorbij is. Een leeg doek meet de sensor betrouwbaar (een paar cm
+# tegen 0,3 cm ruis). Hangt het zo lang leeg, dan is wie daarna springt een
+# nieuwe speler, ook als die snel opstapt: anders krijgt een kind de
+# afstelling van de volwassene voor hem. Langer dan een sprong in de lucht
+# duurt (op de mini-trampoline hooguit ~0,5 s), maar kort genoeg voor
+# kinderen die snel wisselen.
+LEFT_MAT_S = 0.7
 
-# Zo lang na game over zonder dat er iemand springt, en het spel gaat terug
-# naar het beginscherm. Anders ziet de volgende bezoeker de score van de vorige.
-BACK_TO_MENU_S = 30.0
+# Op een grotere trampoline kan een hoge sprong langer dan 0,7 s duren. Dus
+# telt "eraf" pas na anderhalf keer je langste vlucht van je laatste sprongen,
+# en nooit korter dan LEFT_MAT_S.
+LEFT_MAT_FLIGHTS = 1.5
+
+# Zelfcorrectie in de aanloop. Denkt het spel dat je dezelfde speler bent
+# (niemand stapte eraf), dan zijn je eerste sprongen na de herstart een
+# controle: na het aftellen duurt het nog even voor de eerste toren er is, en
+# zolang stuurt niemand. Liggen er drie zoveel naast je onthouden normale
+# sprong, dan was het een wissel die het doek niet zag (de volgende stapte al
+# op terwijl de vorige er nog stond), en neemt het spel ze over. Een vergissing
+# kost zo hooguit drie sprongen. Je sprong varieert uit zichzelf ~12%, het
+# gemiddelde van drie nog minder: 35% is ruim veilig.
+CHECK_JUMPS = 3
+CHECK_OFF = 1.35
+
+# Zo lang leeg, en het spel gaat terug naar het beginscherm, met de raaf die
+# de volgende lokt. Lang genoeg om vanaf de kant je score nog te lezen.
+EMPTY_TO_MENU_S = 8.0
+
+# Vangnet: zo lang niemand gesprongen, en het spel gaat hoe dan ook terug naar
+# het beginscherm. Wie lang stilstaat, telt na ~30 s toch als leeg doek (zie
+# STANDING_REST_S in bounce.py); dit is voor iets dat op het doek blijft liggen.
+BACK_TO_MENU_S = 60.0
 
 # 3, 2, 1, GO!: zo lang staat elk getal in beeld. De eerste toren is dan nog
 # ver weg, dus het spel hoeft er niet voor stil te staan.
@@ -281,7 +306,6 @@ class FlappyGame:
         self.warmup_jumps = max(2, int(config.get("control.warmup_jumps", 5)))
         self.warmup_timeout = float(config.get("control.warmup_timeout_ms", 20000)) / 1000.0
         self.default_reference = float(config.get("control.default_reference_cm", 12))
-        self.same_player = float(config.get("control.same_player_ms", 5000)) / 1000.0
 
         self.base_speed = float(config.get("game.pipe_speed", 150))
         self.base_gap = float(config.get("game.pipe_gap", 260))
@@ -317,7 +341,6 @@ class FlappyGame:
         self.bird_vy = 0.0
         self.last_flap_t = -99.0
         self.last_activity = -99.0
-        self.last_flight_at = -99.0
         self.last_height = None        # laatst gemeten sprong, cm
         self.reference = None          # je normale sprong, cm
         self._normal = deque(maxlen=NORMAL_OVER_JUMPS)
@@ -362,6 +385,8 @@ class FlappyGame:
         self.ouch = OUCH[0]
         self.last_ratio = 1.0          # laatste sprong gedeeld door je normale sprong
         self.last_cheer = -99.0
+        self._check = None             # sprongen ter controle na een herstart, zie CHECK_JUMPS
+        self._flight_times = deque(maxlen=NORMAL_OVER_JUMPS)   # voor LEFT_MAT_FLIGHTS
         self.meter = 0.0               # waar het blokje in het metertje staat, in verdubbelingen
         self.meter_target = 0.0        # en waar het naartoe gaat
         self.bell_at = -99.0
@@ -450,9 +475,11 @@ class FlappyGame:
 
     # -- spelverloop -------------------------------------------------------
 
-    def reset(self, count_delay=0.0):
+    def reset(self, count_delay=0.0, check=False):
         """Een nieuwe beurt, meteen spelen. De eerste toren is nog ver weg: in
-        die tijd telt het spel af."""
+        die tijd telt het spel af. check: controleer in die aanloop of je
+        normale sprong nog klopt (zie CHECK_JUMPS)."""
+        self._check = [] if check else None
         self.score = 0
         self.new_record = self.new_today = False
         self.run_best_height = 0.0
@@ -476,15 +503,17 @@ class FlappyGame:
         self.count_stage = -1
         self.sounds.music_on()
 
-    def begin_run(self, now, pause):
+    def begin_run(self, now):
         """Start een beurt. Een nieuwe speler meten we eerst even."""
         self.sounds.play("coin")
         self.sounds.music_on()
-        if self.reference is not None and pause <= self.same_player and not self._left_after_death:
-            # Dezelfde speler die na game over gewoon doorsprong: die hoeft
-            # niet opnieuw in te springen.
-            self.reset()
+        if self.reference is not None and not self._left_after_death:
+            # Dezelfde speler: bleef na game over op het doek, en springt
+            # weer. Die hoeft niet opnieuw in te springen, ook niet als hij
+            # eerst rustig zijn score las. Wel even controleren.
+            self.reset(check=True)
             return
+        self._flight_times.clear()
         self.reference = None
         self.score = 0
         self.pipes = []
@@ -523,8 +552,9 @@ class FlappyGame:
             # Niemand sprong echt: dan maar een gewone sprong op een mini-trampoline
             self.reference = self.default_reference
         self.sounds.play("ready")
-        # eerst het akkoordje, dan pas aftellen
-        self.reset(count_delay=0.6)
+        # Eerst het akkoordje, dan pas aftellen. Werd er te weinig gemeten
+        # (het meten duurde te lang), dan in de aanloop nog even controleren.
+        self.reset(count_delay=0.6, check=len(heights) < 3)
 
     def random_gap_y(self, gap, previous=None):
         """Kies de hoogte van het volgende gat.
@@ -661,19 +691,19 @@ class FlappyGame:
         self.last_activity = now
         # Alleen echte sprongen tellen hier. Wie net op het doek is gestapt en
         # nog stilstaat is geen speler die doorsprong.
-        pause, self.last_flight_at = now - self.last_flight_at, now
         self.last_height = flight.height
 
         if self.state == "dead" and (now - self.dead_at) < self.restart_delay:
             return
         if self.state in ("menu", "dead"):
-            self.begin_run(now, pause)
+            self.begin_run(now)
             return
         if self.state == "warmup":
             # een sprong vanuit stilstaan is een aanloopje, geen normale sprong
             if flight.height >= MIN_HEIGHT_CM and not flight.from_standing:
                 self._warmup_heights.append(flight.height)
                 self._warmup_speeds.append(flight.speed)
+                self._flight_times.append(flight.duration)
                 # elke gemeten sprong een toon hoger
                 self.sounds.warmup_note(len(self._warmup_heights) - 1)
             else:
@@ -741,9 +771,43 @@ class FlappyGame:
         self.set_base(start - self.last_climb)
         if flight.height >= MIN_HEIGHT_CM and not flight.from_standing:
             self._normal.append(flight.height)
+            self._flight_times.append(flight.duration)
             self.reference = median(self._normal)
             if flight.speed:
                 self._normal_speed.append(flight.speed)
+            self.check_normal(flight)
+
+    def check_normal(self, flight):
+        """Klopt je normale sprong nog? Zie CHECK_JUMPS. Alleen in de aanloop
+        na een herstart, voor de eerste punt."""
+        if self._check is None:
+            return
+        if self.score > 0:
+            self._check = None
+            return
+        self._check.append(flight)
+        if len(self._check) < CHECK_JUMPS:
+            return
+        heights = [f.height for f in self._check]
+        seen = median(heights)
+        off = max(seen / self.reference, self.reference / seen)
+        if off > CHECK_OFF:
+            # een andere speler dan we dachten: zijn sprongen worden de nieuwe normaal
+            self._normal.clear()
+            self._normal.extend(heights)
+            self._normal_speed.clear()
+            self._normal_speed.extend(f.speed for f in self._check if f.speed)
+            self._flight_times.clear()
+            self._flight_times.extend(f.duration for f in self._check)
+            self.reference = seen
+            self.set_base(level_to_y(0.5))
+            self.set_toast("jouw normale sprong: %d cm" % round(seen), 2.5)
+        self._check = None
+
+    def left_mat_s(self):
+        """Zo lang moet het doek leeg zijn voor het "eraf" is, zie LEFT_MAT_FLIGHTS."""
+        longest = max(self._flight_times) if self._flight_times else 0.0
+        return max(LEFT_MAT_S, LEFT_MAT_FLIGHTS * longest)
 
     def set_base(self, y):
         # niet hoger dan dat het wipje nog onder de bovenkant past
@@ -989,7 +1053,7 @@ class FlappyGame:
             self._free_since = now
 
         if self.state == "dead":
-            if self._free_since is not None and now - self._free_since > LEFT_MAT_S:
+            if self._free_since is not None and now - self._free_since > self.left_mat_s():
                 self._left_after_death = True
             if self.bird_y < GROUND_Y or self.bird_vy < 0:
                 self.bird_vy = min(700.0, self.bird_vy + 1800.0 * dt)
@@ -1002,9 +1066,11 @@ class FlappyGame:
                     self.bird_vy = -self.bird_vy * 0.35
                 else:
                     self.bird_vy = 0.0
-            if now - max(self.dead_at, self.last_activity) > BACK_TO_MENU_S:
+            empty_long = self._free_since is not None and now - self._free_since > EMPTY_TO_MENU_S
+            if empty_long or now - max(self.dead_at, self.last_activity) > BACK_TO_MENU_S:
                 self.state = "menu"
                 self.pipes = []
+                self._left_after_death = True     # wie nu springt, is een nieuwe bezoeker
             return
 
         if self.state == "playing":
@@ -1392,9 +1458,12 @@ class FlappyGame:
         if wait > 0:
             self.say(screen, "even uitrusten...", (WIDTH // 2, rect.top + 404), 4, self.theme.text_faint)
         else:
-            prompt = "SPRING om opnieuw te spelen"
-            if self.simulated and not self.sensor.jumping:
-                prompt = "SPATIE om opnieuw te spelen"
+            # Van het doek gestapt: dan mag de volgende. Anders ben jij het nog.
+            key = "SPATIE" if self.simulated and not self.sensor.jumping else "SPRING"
+            if self._left_after_death:
+                prompt = "volgende speler: %s maar!" % key
+            else:
+                prompt = "%s om opnieuw te spelen" % key
             self.say(screen, prompt, (WIDTH // 2, rect.top + 404 + self.bob(now)), 4, self.theme.gold)
 
     def draw_debug(self, screen):
