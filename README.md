@@ -8,6 +8,8 @@ springen is stijgen, zachter springen is zakken.**
 Geen trampoline bij de hand? Er zit een gesimuleerde springer in die je met
 de spatiebalk en de pijltjes bestuurt.
 
+![Flappy Raaf: de raaf vliegt tussen de vestingtorens door langs Ravenstein, links het sprongmetertje](docs/spelen.png)
+
 ## ⚡ Snel starten
 
 ```bash
@@ -135,14 +137,19 @@ piezo-versie staat nog in de git-geschiedenis.
 Het spel ziet eruit als een oude arcadekast, maar dan lief en grappig: pixel
 art, blokletters met een rode schaduw en chiptune. De raaf heeft karakter,
 er zijn geen flitsen of harde klappen, en doodgaan is vooral om te lachen,
-zodat het voor alle leeftijden leuk is. Alles wordt in code gemaakt, er zijn geen plaatjes of
-geluidsbestanden.
+zodat het voor alle leeftijden leuk is. Alles wordt in code gemaakt, er zijn
+geen plaatjes of geluidsbestanden.
+
+| | |
+| --- | --- |
+| ![Beginscherm: de raaf zwaait en zegt IK WACHT...](docs/menu.png) | ![Je sprong meten: een hartje per sprong](docs/meten.png) |
+| ![Na twintig punten gaat de zon onder en gaan de ramen aan](docs/avond.png) | ![Game over: de raaf zit duizelig op de kade en zegt AU!](docs/game-over.png) |
 
 | moment | wat er gebeurt |
 | --- | --- |
 | niemand speelt | de raaf zwaait af en toe en zegt HOI!, SPRING MAAR! of KOM JE? |
 | iemand stapt op | een vrolijk "tu-de-ding", en de muziek begint |
-| je sprong meten | elke sprong een toon hoger en een hartje erbij, tot een akkoordje |
+| je sprong meten | elke sprong een toon hoger en een hartje erbij, tot een akkoordje. Zijn de hartjes vol maar liggen je laatste sprongen nog niet dicht bij elkaar, dan staat er "nog een paar, steeds even hoog" |
 | start | 3, 2, 1, GO! (de eerste toren is dan nog ver weg) |
 | gewoon springen | een zacht "boing", en de raaf veert mee: eerst plat, dan lang |
 | hoger springen | een fluitje omhoog |
@@ -156,6 +163,13 @@ geluidsbestanden.
 
 De raaf knippert af en toe met zijn ogen, ook tijdens het spelen.
 
+**Het sprongmetertje** links, zoals de kop van Jut op de kermis, laat zien
+hoe hoog je laatste sprong was ten opzichte van je normale sprong. In het
+middenvak blijft de raaf op hoogte, in het groen erboven stijgt hij, in het
+blauw eronder zakt hij. Het rode blokje schiet bij elke sprong naar jouw
+hoogte, bij een duidelijk hardere afzet al bij het loskomen, en bij een
+superprong gaat de bel. Zo leer je snel hoe hard je moet springen.
+
 **Hoe verder je komt, hoe later het wordt.** Bij elk punt schuift de lucht
 een stukje op: na 10 punten is het gouden middag, na 20 gaat de zon onder
 achter het stadje, na 30 is het nacht met sterren, een maan en verlichte
@@ -167,38 +181,24 @@ Het rood van de trampoline komt terug: de sjaal van de raaf, de vaantjes op
 de torens, de randen van de panelen, de schaduw onder de grote teksten en de
 hartjes.
 
-### Thema's
+### Ravenstein
 
-Vier uiterlijken, om te wisselen met `display.theme` in `config.json` of
-eenmalig met `--theme`:
-
-| thema | wat je ziet |
-| --- | --- |
-| `arcade` | standaard: lieve pixel art, de raaf met een rode sjaal langs de Maas, van ochtend tot nacht |
-| `ravenstein-dag` | de raaf boven het zonnige vestingstadje, gekleurde gevels, rode daken, wolken en vaantjes op de torens |
-| `ravenstein` | hetzelfde stadje in silhouet bij avondlicht, wat rustiger |
-| `klassiek` | het gele vogeltje met groene pijpen |
-
-```bash
-./start.sh --theme ravenstein     # eenmalig de avondversie proberen
-```
-
-In `arcade` staat het stadje subtiel in de verte, als silhouet aan de
-overkant, met een dijk met populieren erachter en af en toe een
-binnenvaartschip op de Maas. In de twee Ravenstein-thema's vlieg je er
-vlak langs:
+Je vliegt langs de Maas. Aan de overkant staat Ravenstein, subtiel als
+silhouet, met een dijk met populieren erachter en af en toe een
+binnenvaartschip op het water:
 
 | in beeld | wat het is |
 | --- | --- |
 | koepelkerk met kruis | de **Sint-Luciakerk** (1735), de enige barokke kerk in het noorden van het land, met koepelgewelf |
-| poort met ramen erboven | de **Maaspoort**; daar werd van 1729 tot 1783 het winnende lot van de Ravensteinse loterij bekendgemaakt |
+| poort tussen twee torentjes | de **Maaspoort**; daar werd van 1729 tot 1783 het winnende lot van de Ravensteinse loterij bekendgemaakt |
 | molen op een wal | stellingmolen **De Nijverheid** (1857), met 30 meter de hoogste molen van Noord-Brabant, op de oude vestingwerken |
-| achtkantig huisje op een heuveltje | het **theehuisje** (1890) boven een bolwerk |
-| breed pand met fronton en serre | het **raadhuis**, voorgevel uit 1739 |
-| huis met een kruis in de trapgevel | het **huis met de trapgevel** (1450), ooit een brouwerij |
-| boogbrug rechts | de **Edithbrug** (1872), de spoorbrug over de Maas naar Niftrik |
-| de obstakels | bakstenen **rondelen** met kantelen, naar de vestingwerken |
-| de grond | kinderkopjes |
+| huisje op een bolwerk | het **theehuisje** (1890) |
+| breed pand met een torentje | het **raadhuis**, voorgevel uit 1739 |
+| de obstakels | bakstenen vestingtorens met kantelen en een rood vaantje |
+| de grond | de kade, met gras en kinderkopjes |
+
+Eerdere uiterlijken (`ravenstein-dag`, `ravenstein`, `klassiek`) en
+geluidsets (`trampoline`, `piep`) staan nog in de git-geschiedenis.
 
 ### Toetsen
 
@@ -362,22 +362,19 @@ van normaal naar hard in een of twee sprongen.
 
 ### Geluid
 
-| `sound.style` | wat je hoort |
-| --- | --- |
-| `arcade` | standaard: chiptune, met zachte fluitjes voor elke soort sprong, muntjes, piepjes bij het aftellen en een huppelend deuntje tijdens het spelen (zie [Wat je ziet en hoort](#wat-je-ziet-en-hoort)) |
-| `trampoline` | een dommig "boing" met naveren |
-| `piep` | nette korte piepjes |
+Chiptune, met zachte fluitjes voor elke soort sprong, muntjes, piepjes bij
+het aftellen en een huppelend deuntje tijdens het spelen (zie
+[Wat je ziet en hoort](#wat-je-ziet-en-hoort)).
 
 | instelling | betekenis |
 | --- | --- |
-| `sound.music` | achtergrondmuziek tijdens het spelen (alleen bij `arcade`); in het beginscherm is het stil |
+| `sound.music` | achtergrondmuziek tijdens het spelen; in het beginscherm is het stil |
 | `sound.music_volume` | 0 tot 1, standaard 0.2: zachter dan de geluidjes, zodat je je sprongen blijft horen |
 
 ```bash
-./start.sh --sound piep     # eenmalig de rustige variant
 ./start.sh --no-music       # wel geluidjes, geen muziek
 ./start.sh --no-sound       # helemaal stil
-python3 -m jump.sound       # alle arcade-geluiden achter elkaar, en dan de muziek
+python3 -m jump.sound       # alle geluiden achter elkaar, en dan de muziek
 ```
 
 Het uitrekenen van de geluiden en de muziek kost op een Pi een paar seconden.
@@ -396,7 +393,6 @@ achtergrond gemaakt en valt in zodra hij klaar is.
 | `game.gap_margin` | hoe dicht een gat bij de boven- of onderkant mag komen |
 | `game.pipe_spacing` | afstand tussen de torens |
 | `game.restart_delay_ms` | wachttijd na game over; wie doorspringt begint daarna vanzelf opnieuw |
-| `display.theme` | uiterlijk: `arcade`, `ravenstein-dag`, `ravenstein` of `klassiek` |
 | `display.fullscreen` | `false` om in een venster te spelen |
 
 De standaard is getest met gesimuleerde spelers op de mini-trampoline, 40
@@ -441,11 +437,12 @@ naar `DISPLAY=:0`.
 | `jump/sensors.py` | de afstandssensor en de gesimuleerde springer |
 | `jump/bounce.py` | van afstanden naar landingen, afzetten, sprongen en stilstaan |
 | `jump/flappy.py` | het spel zelf, met de effecten |
-| `jump/arcade.py` | het arcade-uiterlijk: pixel art en de tijd van de dag |
-| `jump/theme.py` | de andere drie uiterlijken |
+| `jump/arcade.py` | het uiterlijk: pixel art, Ravenstein en de tijd van de dag |
+| `jump/theme.py` | kiest het uiterlijk (voor nu is er een) |
 | `jump/pixelfont.py` | de blokletters |
 | `jump/sound.py` | de geluidjes en de muziek, in code opgewekt |
 | `volume.sh` | zet alle geluidsregelaars open en bewaart de stand |
+| `docs/` | de schermafbeeldingen in deze README, gemaakt met de gesimuleerde springer |
 | `tests.py` | tests voor meten, besturing en speelbaarheid |
 | `highscore.json` | de beste score ooit en die van vandaag (niet in git) |
 | `games.jsonl` | logboek: elk potje een regel met tijd, score, duur, sprongen, je normale en hoogste sprong en hoe vaak het voorschot aansloeg (niet in git) |

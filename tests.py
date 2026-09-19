@@ -980,7 +980,7 @@ class ThemeTest(unittest.TestCase):
     def test_vleugelstanden_verschillen(self):
         from jump.theme import get_theme
         import pygame
-        frames = get_theme("ravenstein-dag").make_bird_frames()
+        frames = get_theme("arcade").make_bird_frames()
         data = [pygame.image.tostring(f, "RGBA") for f in frames]
         self.assertEqual(len(set(data)), 3, "de drie vleugelstanden zijn niet uniek")
 
@@ -990,26 +990,22 @@ class DrawTest(GameTestBase):
     """Elk scherm moet te tekenen zijn, ook met de meter aan."""
 
     def test_alle_schermen_tekenen(self):
-        for theme in ("arcade", "ravenstein-dag", "klassiek"):
-            with self.subTest(theme=theme):
-                spel, sim = self.game()
-                spel.theme = flappy.get_theme(theme)
-                spel.setup_display()
-                spel.show_debug = True
-                spel.draw()                      # menu
-                sim.toggle()
-                self.play(spel, sim, 3.0)
-                spel.draw()                      # meten
-                self.play(spel, sim, 10.0, pipes=True)
-                spel.draw()                      # spelen
-                spel.daytime = 31.0
-                spel.draw()                      # 's nachts
-                with mock.patch.object(flappy.time, "monotonic", lambda: spel.clock_now):
-                    spel.die()
-                    spel.draw()                  # de klap, met veren en schudden
-                self.play(spel, sim, 1.0)
-                with mock.patch.object(flappy.time, "monotonic", lambda: spel.clock_now):
-                    spel.draw()                  # game over
+        spel, sim = self.game()
+        spel.show_debug = True
+        spel.draw()                      # menu
+        sim.toggle()
+        self.play(spel, sim, 3.0)
+        spel.draw()                      # meten
+        self.play(spel, sim, 10.0, pipes=True)
+        spel.draw()                      # spelen
+        spel.daytime = 31.0
+        spel.draw()                      # 's nachts
+        with mock.patch.object(flappy.time, "monotonic", lambda: spel.clock_now):
+            spel.die()
+            spel.draw()                  # de klap, met veren en schudden
+        self.play(spel, sim, 1.0)
+        with mock.patch.object(flappy.time, "monotonic", lambda: spel.clock_now):
+            spel.draw()                  # game over
 
 
 class FakeSounds:
@@ -1247,18 +1243,14 @@ class SoundTest(unittest.TestCase):
             code = handle.read()
         names = set(re.findall(r'sounds\.play\("(\w+)"\)', code))
         names |= set(re.findall(r'"(record)" if', code)) | {"gameover"}
-        arcade = sound._arcade()
-        self.assertFalse(names - set(arcade), "ontbreekt in de arcade-set")
-        # wat een oudere set niet heeft, valt terug of blijft stil, maar
-        # springen, punten en game over moeten altijd klinken
-        for style in sound.STYLES.values():
-            self.assertTrue({"jump", "gameover", "score"} <= set(style()))
+        made = sound.effects()
+        self.assertFalse(names - set(made), "wordt afgespeeld maar bestaat niet")
         for index in range(len(sound.WARMUP_SCALE)):
-            self.assertIn("warmup%d" % index, arcade)
+            self.assertIn("warmup%d" % index, made)
 
     def test_geluiden_blijven_binnen_bereik(self):
         from jump import sound
-        for name, samples in sound._arcade().items():
+        for name, samples in sound.effects().items():
             self.assertTrue(samples, name)
             self.assertLessEqual(max(abs(v) for v in samples), 1.0, name)
 

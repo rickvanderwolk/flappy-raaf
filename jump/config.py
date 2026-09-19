@@ -56,7 +56,7 @@ DEFAULTS = {
         "show_debug": False,
         "hide_mouse": True,
     },
-    "sound": {"enabled": True, "style": "arcade", "music": True, "music_volume": 0.2},
+    "sound": {"enabled": True, "music": True, "music_volume": 0.2},
 }
 
 DEFAULT_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "config.json")

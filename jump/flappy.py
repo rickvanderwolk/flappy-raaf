@@ -152,6 +152,25 @@ BLINK_EVERY_S = (2.5, 5.5)
 GREETINGS = ["HOI!", "SPRING MAAR!", "KOM JE?", "IK WACHT..."]
 OUCH = ["OEPS!", "AU!", "OEI!", "HOPLA!"]
 
+# Het sprongmetertje links, zoals de kop van Jut op de kermis: hoe hoog was je
+# laatste sprong, vergeleken met je normale sprong? In het middenvak blijft de
+# raaf op hoogte, in het groen erboven stijgt hij, in het blauw eronder zakt
+# hij. Zo leer je snel hoe hard je moet springen. Bij een superprong gaat de bel.
+METER = pygame.Rect(24, 196, 72, 328)
+METER_UP = (84, 168, 92)
+METER_NORMAL = (206, 200, 224)
+METER_DOWN = (78, 116, 196)
+BELL = [
+    "....K....",
+    "...KYK...",
+    "..KYYWK..",
+    "..KYYYK..",
+    ".KYYYYYK.",
+    "KYYYYYYYK",
+    "KKKKKKKKK",
+    "....K....",
+]
+
 # De raaf veert mee als hij afzet: eerst plat, dan lang, dan weer gewoon.
 # (tijd sinds de afzet, breedte, hoogte)
 SQUASH = [(0.0, 1.2, 0.82), (0.07, 0.9, 1.12), (0.18, 1.0, 1.0)]
@@ -275,7 +294,7 @@ class FlappyGame:
         self.min_gap = float(config.get("game.min_pipe_gap", 200))
         self.restart_delay = float(config.get("game.restart_delay_ms", 3000)) / 1000.0
 
-        self.theme = get_theme(config.get("display.theme", "ravenstein"))
+        self.theme = get_theme(config.get("display.theme", "arcade"))
         self.show_debug = bool(config.get("display.show_debug", False))
         self.fps = int(config.get("display.fps", 60))
         self.fullscreen = bool(config.get("display.fullscreen", True))
@@ -343,6 +362,10 @@ class FlappyGame:
         self.ouch = OUCH[0]
         self.last_ratio = 1.0          # laatste sprong gedeeld door je normale sprong
         self.last_cheer = -99.0
+        self.meter = 0.0               # waar het blokje in het metertje staat, in verdubbelingen
+        self.meter_target = 0.0        # en waar het naartoe gaat
+        self.bell_at = -99.0
+        self._bell = None
         self._bird_cache = {}
         self._panels = {}
         self.blink_until = -99.0
@@ -387,7 +410,6 @@ class FlappyGame:
         # Als het scherm schudt, eerst hierop tekenen en dan verschoven neerzetten
         self.canvas = pygame.Surface((WIDTH, HEIGHT)).convert()
         self.sounds = Sounds(self.config.get("sound.enabled", True),
-                             self.config.get("sound.style", "arcade"),
                              music=self.config.get("sound.music", True),
                              music_volume=self.config.get("sound.music_volume", 0.2))
 
@@ -436,6 +458,7 @@ class FlappyGame:
         self.run_best_height = 0.0
         self.run_started = time.monotonic()
         self.run_jumps = self.run_early = 0
+        self.meter = self.meter_target = 0.0
         # Na game over ligt de raaf op de grond; daar zou hij meteen weer dood zijn
         self.bird_y = min(self.bird_y, FLOOR_Y)
         self.bird_vy = 0.0
@@ -588,9 +611,12 @@ class FlappyGame:
             early = self.early_climb(takeoff)
             self._takeoff = (takeoff.t, self.base_y, early)
             self.run_early += early > 0
-            # het feestje nu al, terwijl je de lucht in gaat
+            # het feestje nu al, terwijl je de lucht in gaat, en het blokje in
+            # het metertje schiet alvast omhoog
             self._cheered = early > 0
             if self._cheered:
+                guess = 2.0 * math.log(takeoff.speed / median(self._normal_speed), 2)
+                self.meter_target = max(self.meter_target, min(MAX_CLIMB_DOUBLINGS, guess))
                 self.celebrate(now)
 
     def early_climb(self, takeoff):
@@ -676,8 +702,10 @@ class FlappyGame:
             self.sounds.play("jump")
 
     def celebrate(self, now):
-        """Een superprong: een lang fluitje omhoog, sterretjes en een juichkreet."""
+        """Een superprong: een lang fluitje omhoog, sterretjes, een juichkreet, en
+        de bel van het metertje."""
         self.sounds.play("jump_super")
+        self.bell_at = now
         for _ in range(8):
             self.particles.append(Particle(
                 BIRD_X + FX.uniform(-30, 30), self.bird_y + FX.uniform(-20, 30),
@@ -704,6 +732,8 @@ class FlappyGame:
             return
         self.run_best_height = max(self.run_best_height, flight.height)
         self.run_jumps += 1
+        doublings = math.log(max(0.05, self.last_ratio), 2)
+        self.meter_target = max(-MAX_CLIMB_DOUBLINGS, min(MAX_CLIMB_DOUBLINGS, doublings))
         self.last_climb = self.climb(flight.height)
         if flight.from_standing:
             # het aanloopje vanuit stilstaan: wie weer begint, zakt daar niet van
@@ -820,6 +850,7 @@ class FlappyGame:
             self.floaters = [f for f in self.floaters if now - f[3] < f[4]]
         target = self.score if self.state in ("playing", "dead") else 0.0
         self.daytime += (target - self.daytime) * min(1.0, dt * 1.5)
+        self.meter += (self.meter_target - self.meter) * min(1.0, dt * 14.0)
         if now >= self.next_blink:
             self.blink_until = now + BLINK_S
             self.next_blink = now + FX.uniform(*BLINK_EVERY_S)
@@ -1050,6 +1081,7 @@ class FlappyGame:
             screen.blit(self.canvas, (dx, 0))
 
         if self.state == "playing":
+            self.draw_meter(screen, now)
             self.draw_score(screen)
             self.draw_countdown(screen, now)
         elif self.state == "menu":
@@ -1189,6 +1221,52 @@ class FlappyGame:
             self.say(screen, "sprong %d cm" % round(self.last_height), (WIDTH // 2, 158), 3,
                      self.theme.text_dim)
 
+    def draw_meter(self, screen, now):
+        """Het sprongmetertje: je laatste sprong ten opzichte van je normale."""
+        rect = METER
+        self.draw_panel(screen, rect)
+        track = pygame.Rect(rect.left + 20, rect.top + 56, 32, rect.height - 76)
+        half = track.height / 2.0
+
+        def y_of(doublings):
+            return int(track.centery - doublings / MAX_CLIMB_DOUBLINGS * half) // 4 * 4
+
+        top, bottom = y_of(self.steady), y_of(-self.steady)
+        screen.fill(METER_UP, (track.left, track.top, track.width, top - track.top))
+        screen.fill(METER_NORMAL, (track.left, top, track.width, bottom - top))
+        screen.fill(METER_DOWN, (track.left, bottom, track.width, track.bottom - bottom))
+        # pijltjes: omhoog in het groen, omlaag in het blauw
+        for center_y, up in (((track.top + top) // 2, True), ((bottom + track.bottom) // 2, False)):
+            for i in range(3):
+                row = center_y - 6 + 4 * i if up else center_y + 6 - 4 * i
+                screen.fill(WHITE, (track.centerx - 2 - 4 * i, row, 4 + 8 * i, 4))
+
+        # het blokje, zoals het gewicht van de kop van Jut
+        puck = pygame.Rect(0, 0, track.width + 16, 16)
+        puck.center = (track.centerx, y_of(self.meter))
+        screen.fill(self.theme.ink, puck)
+        screen.fill(self.theme.accent, puck.inflate(-8, -8))
+        screen.fill(WHITE, (puck.left + 4, puck.top + 4, 8, 4))
+
+        # de bel: rinkelt bij een superprong
+        if self._bell is None:
+            colors = {"K": self.theme.ink, "Y": self.theme.gold, "W": WHITE}
+            small = pygame.Surface((len(BELL[0]), len(BELL)), pygame.SRCALPHA)
+            for y, row in enumerate(BELL):
+                for x, cell in enumerate(row):
+                    if cell != ".":
+                        small.set_at((x, y), colors[cell])
+            self._bell = pygame.transform.scale(small, (small.get_width() * 4, small.get_height() * 4))
+        age = now - self.bell_at
+        shake = 0
+        if age < 0.7:
+            shake = 4 * int(round(math.sin(age * 45.0) * 2.0 * (1.0 - age / 0.7)))
+            for side in (-1, 1):       # ding-streepjes
+                x = rect.centerx + side * 26
+                screen.fill(self.theme.gold, (x - 2, rect.top + 18, 4, 8))
+                screen.fill(self.theme.gold, (x + side * 6 - 2, rect.top + 12, 4, 4))
+        screen.blit(self._bell, self._bell.get_rect(midtop=(rect.centerx + shake, rect.top + 12)))
+
     def draw_countdown(self, screen, now):
         if self.count_start is None or now < self.count_start:
             return
@@ -1266,12 +1344,19 @@ class FlappyGame:
 
     def draw_warmup(self, screen):
         # rechts van de raaf: die moet je juist zien meewippen bij elke sprong
+        now = time.monotonic()
         rect = pygame.Rect(0, 0, 720, 250)
         rect.center = (WIDTH // 2 + 160, HEIGHT // 2 - 60)
         self.draw_panel(screen, rect)
         self.say(screen, "even je sprong meten", (rect.centerx, rect.top + 62), 5)
-        self.say(screen, "spring zoals je normaal springt", (rect.centerx, rect.top + 124), 3,
-                 self.theme.text_dim)
+        if len(self._warmup_heights) >= self.warmup_jumps:
+            # Genoeg sprongen, maar de laatste drie liggen nog niet dicht bij
+            # elkaar (je bouwt nog op). Zeg dat, anders lijkt het vast te zitten.
+            self.say(screen, "nog een paar, steeds even hoog", (rect.centerx, rect.top + 124 + self.bob(now)),
+                     3, self.theme.gold)
+        else:
+            self.say(screen, "spring zoals je normaal springt", (rect.centerx, rect.top + 124), 3,
+                     self.theme.text_dim)
 
         # hartjes die vollopen, zodat je ziet hoe lang het nog duurt
         done = len(self._warmup_heights)

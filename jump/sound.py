@@ -1,17 +1,11 @@
 """Geluid, in code opgewekt zodat er geen geluidsbestanden nodig zijn.
 
-Drie sets, om te wisselen met sound.style in config.json:
-
-* arcade      chiptune, lief met een arcade-randje. De sprongen zijn zachte
-              fluitjes (omhoog of omlaag), vriendelijk voor alle leeftijden;
-              een punt is het klassieke muntje, en het aftellen de piepjes
-              van de speelhal. Bij game over een "bonk", "oh-oh" en een
-              treurig trombonetje. Met een huppelend deuntje. Standaard.
-* trampoline  een dommig "boing" met naveren.
-* piep        nette korte piepjes.
-
-Geluiden die een set niet heeft, vallen terug op de dichtstbijzijnde die hij
-wel heeft (een hoge sprong wordt dan gewoon een sprong).
+Chiptune, lief met een arcade-randje. De sprongen zijn zachte fluitjes
+(omhoog of omlaag), vriendelijk voor alle leeftijden; een punt is het
+klassieke muntje, en het aftellen de piepjes van de speelhal. Bij game over
+een "bonk", "oh-oh" en een treurig trombonetje. Met een huppelend deuntje
+tijdens het spelen. Eerdere sets (trampoline, piep) staan nog in de
+git-geschiedenis.
 
 Als er geen geluidskaart is (of de mixer weigert) valt alles stil terug op
 niets doen; het spel draait gewoon door.
@@ -20,7 +14,7 @@ Het uitrekenen kost op een Pi een paar seconden, dus het resultaat wordt
 bewaard in ~/.cache/flappy-raaf. Verandert er iets in dit bestand, dan
 rekent hij het de volgende keer vanzelf opnieuw uit.
 
-    python3 -m jump.sound     speel alle geluiden van de arcade-set af
+    python3 -m jump.sound     speel alle geluiden af, en dan de muziek
 """
 
 import array
@@ -28,7 +22,6 @@ import hashlib
 import math
 import os
 import random
-import sys
 import threading
 import time
 
@@ -163,7 +156,7 @@ def notes(names, ms, **kw):
     return seq(*(tone(ms, midi(name), **kw) for name in names))
 
 
-# -- de arcade-set ------------------------------------------------------------
+# -- de geluiden ---------------------------------------------------------------
 
 
 def _bonk():
@@ -215,7 +208,8 @@ def _fanfare():
 WARMUP_SCALE = ["C5", "D5", "E5", "G5", "A5", "C6", "D6", "E6", "G6", "A6", "C7"]
 
 
-def _arcade():
+def effects():
+    """Alle geluidjes, als {naam: samples}."""
     # Een zacht getokkeld noot: driehoek, met een vleugje blokgolf voor wat glans
     def pluck(note, ms=180, volume=0.3):
         return mix(tone(ms, midi(note), shape="triangle", volume=volume, decay=12.0, release=0.04),
@@ -270,37 +264,6 @@ def _arcade():
     for index, name in enumerate(WARMUP_SCALE):
         sounds["warmup%d" % index] = pluck(name)
     return sounds
-
-
-def _trampoline():
-    return {
-        # licht veerkrachtig boinkje, zakt een beetje in toon
-        "jump": tone(150, 560, 300, shape="sine", volume=0.17, vibrato_hz=13, vibrato=0.14,
-                     decay=0.0, release=0.09, bend=0.8),
-        # twee korte schone noten omhoog
-        "score": seq(tone(70, 460, shape="sine", volume=0.15, release=0.035),
-                     tone(120, 690, shape="sine", volume=0.15, release=0.07)),
-        # zacht wegzakkend woepsje, geen herrie
-        "gameover": tone(300, 420, 140, shape="sine", volume=0.18, vibrato_hz=7, vibrato=0.2,
-                         release=0.21, bend=0.7),
-    }
-
-
-def _piep():
-    return {
-        "jump": tone(90, 520, 900, shape="sine", volume=0.16),
-        "score": tone(120, 880, 1320, shape="sine", volume=0.15),
-        "gameover": tone(320, 320, 90, shape="sine", volume=0.18),
-    }
-
-
-STYLES = {"arcade": _arcade, "trampoline": _trampoline, "piep": _piep}
-
-# Wat een set niet heeft, klinkt als dit (of als niets)
-FALLBACK = {
-    "jump_low": "jump", "jump_high": "jump", "jump_super": "jump_high",
-    "milestone": "score", "record": "gameover", "ready": "score",
-}
 
 
 # -- muziek -------------------------------------------------------------------
@@ -446,9 +409,8 @@ def build_music(rate=RATE):
 
 
 class Sounds:
-    def __init__(self, enabled=True, style="arcade", music=True, music_volume=0.2, volume=1.0):
+    def __init__(self, enabled=True, music=True, music_volume=0.2, volume=1.0):
         self.enabled = False
-        self.style = style if style in STYLES else "arcade"
         self.sounds = {}
         self.volume = max(0.0, min(1.0, float(volume)))
         self.music_volume = max(0.0, min(1.0, float(music_volume)))
@@ -472,16 +434,16 @@ class Sounds:
             pygame.mixer.set_reserved(1)
             self._music_channel = pygame.mixer.Channel(0)
             self._cache = self._cache_dir()
-            stored = self._load(self.style)
+            stored = self._load("geluiden")
             if stored is None:
-                stored = {name: self._to_bytes(samples) for name, samples in STYLES[self.style]().items()}
-                self._save(self.style, stored)
+                stored = {name: self._to_bytes(samples) for name, samples in effects().items()}
+                self._save("geluiden", stored)
             self.sounds = {name: pygame.mixer.Sound(buffer=data) for name, data in stored.items()}
             self.enabled = True
         except Exception:
             self.enabled = False
             return
-        if music and self.style == "arcade" and self.music_volume > 0:
+        if music and self.music_volume > 0:
             threading.Thread(target=self._build_music, daemon=True).start()
 
     def _cache_dir(self):
@@ -552,9 +514,6 @@ class Sounds:
         if not self.enabled:
             return
         sound = self.sounds.get(which)
-        while sound is None and which in FALLBACK:
-            which = FALLBACK[which]
-            sound = self.sounds.get(which)
         if sound is not None:
             try:
                 sound.play()
@@ -563,8 +522,7 @@ class Sounds:
 
     def warmup_note(self, index):
         """Bij het inmeten: elke sprong een toon hoger."""
-        name = "warmup%d" % max(0, min(len(WARMUP_SCALE) - 1, index))
-        self.play(name if name in self.sounds else "jump")
+        self.play("warmup%d" % max(0, min(len(WARMUP_SCALE) - 1, index)))
 
     # -- muziek ------------------------------------------------------------
 
@@ -598,8 +556,8 @@ def _demo():
     pygame.mixer.pre_init(RATE, -16, 1, 256)
     pygame.init()
     started = time.time()
-    sounds = Sounds(style=sys.argv[1] if len(sys.argv) > 1 else "arcade")
-    print("sets klaar in %.2f s" % (time.time() - started))
+    sounds = Sounds()
+    print("geluiden klaar in %.2f s" % (time.time() - started))
     if not sounds.enabled:
         print("geen geluid beschikbaar")
         return
