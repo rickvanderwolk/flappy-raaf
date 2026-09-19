@@ -38,6 +38,9 @@ WHITE = (255, 255, 255)
 
 HIGHSCORE_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                               "highscore.json")
+# Elk potje een regel: leuk om terug te zien, en handig om af te stellen (eindigen
+# de meeste potjes op 2 punten, dan is het te moeilijk) of iets raars te vinden
+GAMES_FILE = os.path.join(os.path.dirname(HIGHSCORE_FILE), "games.jsonl")
 
 # Waar de raaf hangt bij hoogte 0.0 en 1.0. Op 0.0 zweeft hij nog net boven de
 # grond: te zacht springen is laag vliegen, pas wie ophoudt zakt eronder en
@@ -186,6 +189,15 @@ def save_highscore(best, day, best_today):
         pass
 
 
+def log_game(entry):
+    """Een potje achteraan in games.jsonl. Lukt dat niet, dan speelt het spel gewoon door."""
+    try:
+        with open(GAMES_FILE, "a", encoding="utf-8") as handle:
+            handle.write(json.dumps(entry) + "\n")
+    except Exception:
+        pass
+
+
 def cm(value):
     return "-" if value is None else "%.0f cm" % value
 
@@ -308,6 +320,9 @@ class FlappyGame:
         self._free_since = None        # sinds wanneer het doek vrij hangt
         self._left_after_death = False
         self.run_best_height = 0.0
+        self.run_started = 0.0         # voor het logboek: wanneer deze beurt begon,
+        self.run_jumps = 0             # hoeveel sprongen,
+        self.run_early = 0             # en hoe vaak het voorschot aansloeg
         self.meter_peak = 0.0
         self.reported_problem = None
         self.pipes = []
@@ -419,6 +434,8 @@ class FlappyGame:
         self.score = 0
         self.new_record = self.new_today = False
         self.run_best_height = 0.0
+        self.run_started = time.monotonic()
+        self.run_jumps = self.run_early = 0
         # Na game over ligt de raaf op de grond; daar zou hij meteen weer dood zijn
         self.bird_y = min(self.bird_y, FLOOR_Y)
         self.bird_vy = 0.0
@@ -570,6 +587,7 @@ class FlappyGame:
         if self.state == "playing":
             early = self.early_climb(takeoff)
             self._takeoff = (takeoff.t, self.base_y, early)
+            self.run_early += early > 0
             # het feestje nu al, terwijl je de lucht in gaat
             self._cheered = early > 0
             if self._cheered:
@@ -685,6 +703,7 @@ class FlappyGame:
             self.last_climb = 0.0
             return
         self.run_best_height = max(self.run_best_height, flight.height)
+        self.run_jumps += 1
         self.last_climb = self.climb(flight.height)
         if flight.from_standing:
             # het aanloopje vanuit stilstaan: wie weer begint, zakt daar niet van
@@ -744,6 +763,18 @@ class FlappyGame:
             self.best = max(self.best, self.score)
             self.best_today = self.score
             save_highscore(self.best, self.day, self.best_today)
+        log_game({
+            "time": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "score": self.score,
+            "seconds": round(self.dead_at - self.run_started, 1),
+            "jumps": self.run_jumps,
+            "normal_cm": round(self.reference or 0.0, 1),
+            "highest_cm": round(self.run_best_height, 1),
+            "early": self.run_early,
+            "record": self.new_record,
+            "best_today": self.new_today,
+            "sensor": self.sensor.name,
+        })
 
     def new_day(self):
         """Is het een nieuwe dag, dan begint de beste van vandaag weer bij nul.

@@ -447,6 +447,8 @@ naar `DISPLAY=:0`.
 | `jump/sound.py` | de geluidjes en de muziek, in code opgewekt |
 | `volume.sh` | zet alle geluidsregelaars open en bewaart de stand |
 | `tests.py` | tests voor meten, besturing en speelbaarheid |
+| `highscore.json` | de beste score ooit en die van vandaag (niet in git) |
+| `games.jsonl` | logboek: elk potje een regel met tijd, score, duur, sprongen, je normale en hoogste sprong en hoe vaak het voorschot aansloeg (niet in git) |
 
 Het meten en de besturing zitten los van de hardware, dus `python3 tests.py`
 draait zonder Pi en zonder sensor.

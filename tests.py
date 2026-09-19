@@ -404,9 +404,10 @@ class GameTestBase(unittest.TestCase):
         pygame.display.set_mode((32, 32))
 
     def setUp(self):
-        self.saved = []
+        self.saved, self.logged = [], []
         for name, fake in (("save_highscore", lambda *scores: self.saved.append(scores)),
-                           ("load_highscore", lambda: (0, None, 0))):
+                           ("load_highscore", lambda: (0, None, 0)),
+                           ("log_game", self.logged.append)):
             patcher = mock.patch.object(flappy, name, fake)
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -1130,6 +1131,21 @@ class FeedbackTest(GameTestBase):
         self.assertEqual(spel.sounds.played[-1], "record")
         self.assertEqual((spel.best, spel.best_today), (20, 5))
         self.assertEqual(self.saved[-1], (20, flappy.today(), 5))
+
+    def test_elk_potje_in_het_logboek(self):
+        spel, sim = self.warm()
+        self.play(spel, sim, 3.0)
+        spel.score = 4
+        spel.die()
+        self.assertEqual(len(self.logged), 1)
+        entry = self.logged[0]
+        self.assertEqual(entry["score"], 4)
+        self.assertGreater(entry["jumps"], 3)
+        self.assertGreater(entry["seconds"], 2.0)
+        self.assertAlmostEqual(entry["normal_cm"], spel.reference, delta=0.1)
+        self.assertEqual(entry["sensor"], "simulatie")
+        import json
+        json.dumps(entry)                  # moet als regel in het bestand passen
 
     def test_niet_beter_dan_vandaag(self):
         spel, sim = self.warm()
