@@ -74,10 +74,10 @@
   "sound": {
     "enabled": true,
     "style": "arcade",
-    "_style_options": "arcade (chiptune: een eigen geluid voor een lage, gewone en hoge sprong, muntjes, 3-2-1-GO en KRAA! bij game over) | trampoline (boing, zoals je van een trampoline verwacht) | piep (nette korte piepjes)",
+    "_style_options": "arcade (chiptune: een fluitje omhoog of omlaag per sprong, muntjes, 3-2-1-GO en bonk, oh-oh bij game over) | trampoline (boing, zoals je van een trampoline verwacht) | piep (nette korte piepjes)",
     "music": true,
     "_music_comment": "Achtergrondmuziek tijdens het spelen, alleen bij style arcade. Speelt niet in het beginscherm.",
-    "music_volume": 0.25,
+    "music_volume": 0.2,
     "_music_volume_comment": "0 tot 1. Zachter dan de geluidjes, zodat je je sprongen blijft horen."
   }
 }

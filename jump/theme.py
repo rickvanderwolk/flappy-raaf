@@ -61,6 +61,9 @@ class Theme:
     text_faint = (150, 172, 195)
     accent = (226, 46, 54)          # het rood van de trampoline
     gold = (255, 208, 64)
+    shadow = (226, 46, 54)          # schaduw onder grote tekst
+    panel_edge = (252, 240, 218)    # rand van de panelen
+    bubble = (252, 244, 226)        # tekstwolkjes van de vogel
 
     def make_background(self):
         return _gradient(self.sky_top, self.sky_bottom)
@@ -77,6 +80,14 @@ class Theme:
 
     def bird_halo(self):
         """Kleur van een lichtrand om de vogel, of None."""
+        return None
+
+    def make_face_frames(self, face):
+        """De vogel met een ander gezicht (blink, happy, dazed), of None."""
+        return None
+
+    def make_star(self):
+        """Een sterretje voor als de vogel duizelig is, of None."""
         return None
 
     def make_bird_frames(self):

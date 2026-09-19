@@ -12,8 +12,10 @@ tekst staat in blokletters in pixelfont.py. De tekencode werkt op een vaste
 
 Om het leuk te houden zit er van alles omheen: 3-2-1-GO bij de start, een
 eigen geluid voor een lage, gewone en hoge sprong, een aanmoediging bij een
-superprong, veren en een schuddend scherm als je geraakt wordt, en "OEF!"
-als je er op het nippertje doorheen kwam.
+superprong, en "OEF!" als je er op het nippertje doorheen kwam. De raaf
+knippert met zijn ogen, kijkt blij bij een punt, en is na een botsing even
+duizelig. Lief en grappig, voor alle leeftijden: geen flitsen, geen harde
+klappen, en doodgaan is vooral om te lachen.
 """
 
 import json
@@ -110,11 +112,22 @@ FX = random.Random()
 # Zo krap (px tussen raaf en toren) is op het nippertje: OEF!
 NEAR_MISS_PX = 12
 
-# Zo lang schudt het scherm als je geraakt wordt
-SHAKE_S = 0.45
+# Zo lang wiebelt het beeld even als je geraakt wordt
+SHAKE_S = 0.25
 
-# Zo lang zie je eerst de klap (veren, de raaf die valt) voor het game-over-paneel komt
-CRASH_S = 0.7
+# Zo lang zie je eerst de botsing (de raaf die valt, stuitert en duizelig
+# wordt) voor het game-over-paneel komt
+CRASH_S = 1.0
+
+# Zo lang kijkt de raaf blij na een punt, en zo vaak knippert hij (seconden)
+HAPPY_S = 0.5
+BLINK_S = 0.14
+BLINK_EVERY_S = (2.5, 5.5)
+
+# Wat de raaf in het beginscherm zegt, om mensen te lokken, en wat hij zegt
+# als hij beduusd op de kade zit
+GREETINGS = ["HOI!", "SPRING MAAR!", "KOM JE?", "IK WACHT..."]
+OUCH = ["OEPS!", "AU!", "OEI!", "HOPLA!"]
 
 # De raaf veert mee als hij afzet: eerst plat, dan lang, dan weer gewoon.
 # (tijd sinds de afzet, breedte, hoogte)
@@ -235,7 +248,6 @@ class FlappyGame:
         self.best = load_highscore()
         self.toast = ""
         self.toast_until = 0.0
-        self.flash = 0.0
         self.scroll = 0.0
         self.dead_at = 0.0
 
@@ -279,10 +291,15 @@ class FlappyGame:
         self.count_stage = -1
         self.daytime = 0.0             # loopt op met de score: van ochtend naar nacht
         self.new_record = False
+        self.ouch = OUCH[0]
         self.last_ratio = 1.0          # laatste sprong gedeeld door je normale sprong
         self.last_cheer = -99.0
         self._bird_cache = {}
         self._panels = {}
+        self.blink_until = -99.0
+        self.next_blink = 0.0
+        self.face_frames = {}
+        self.star = None
 
     # -- opstarten ---------------------------------------------------------
 
@@ -311,12 +328,17 @@ class FlappyGame:
         self.bird_frames = [f.convert_alpha() for f in self.theme.make_bird_frames()]
         dead = self.theme.make_dead_frame()
         self.dead_frame = dead.convert_alpha() if dead is not None else None
+        for face in ("blink", "happy", "dazed"):
+            frames = self.theme.make_face_frames(face)
+            if frames:
+                self.face_frames[face] = [f.convert_alpha() for f in frames]
+        self.star = self.theme.make_star()
         # Als het scherm schudt, eerst hierop tekenen en dan verschoven neerzetten
         self.canvas = pygame.Surface((WIDTH, HEIGHT)).convert()
         self.sounds = Sounds(self.config.get("sound.enabled", True),
                              self.config.get("sound.style", "arcade"),
                              music=self.config.get("sound.music", True),
-                             music_volume=self.config.get("sound.music_volume", 0.25))
+                             music_volume=self.config.get("sound.music_volume", 0.2))
 
     def _open_window(self, flags):
         """Open het venster, met steeds simpelere pogingen als het niet lukt."""
@@ -625,22 +647,22 @@ class FlappyGame:
         self.state = "dead"
         self.dead_at = time.monotonic()
         self._left_after_death = False
-        self.bird_vy = 0.0
-        self.flash = 1.0
+        self.bird_vy = -180.0          # een klein sprongetje van schrik
         self.count_start = None
         self.floaters = []
         self.shake_until = self.dead_at + SHAKE_S
         self.new_record = self.score > self.best
+        self.ouch = FX.choice(OUCH)
         self.sounds.music_off()
         self.sounds.play("record" if self.new_record else "gameover")
-        # veren in het rond
-        colors = [(52, 50, 80), (92, 90, 140), (20, 18, 30)]
-        for _ in range(16):
+        # een paar veertjes die rustig naar beneden dwarrelen
+        colors = [(52, 50, 80), (92, 90, 140)]
+        for _ in range(6):
             self.particles.append(Particle(
                 BIRD_X + FX.uniform(-16, 16), self.bird_y + FX.uniform(-12, 12),
-                FX.uniform(-240, 240), FX.uniform(-420, -60),
-                FX.uniform(1.0, 1.7), FX.choice(colors), w=8, h=4,
-                gravity=700.0, sway=FX.uniform(60, 140)))
+                FX.uniform(-90, 90), FX.uniform(-170, -50),
+                FX.uniform(1.6, 2.4), FX.choice(colors), w=8, h=4,
+                gravity=260.0, sway=FX.uniform(50, 90)))
         if self.bird_y >= GROUND_Y - 1:
             self.dust(BIRD_X, GROUND_Y + BIRD_R)
         if self.new_record:
@@ -655,7 +677,7 @@ class FlappyGame:
                 gravity=600.0))
 
     def float_text(self, text, x, y, color, life=1.0):
-        """Een tekst die even opstijgt en dan wegflitst."""
+        """Een tekst die even opstijgt en dan weg is."""
         self.floaters.append([text, float(x), float(y), time.monotonic(), life, color])
 
     def on_score(self, pipe):
@@ -685,6 +707,9 @@ class FlappyGame:
             self.floaters = [f for f in self.floaters if now - f[3] < f[4]]
         target = self.score if self.state in ("playing", "dead") else 0.0
         self.daytime += (target - self.daytime) * min(1.0, dt * 1.5)
+        if now >= self.next_blink:
+            self.blink_until = now + BLINK_S
+            self.next_blink = now + FX.uniform(*BLINK_EVERY_S)
         if self.count_start is not None and now >= self.count_start:
             stage = int((now - self.count_start) // COUNT_STEP_S)
             if stage > self.count_stage:
@@ -805,7 +830,6 @@ class FlappyGame:
     def update(self, dt):
         now = time.monotonic()
         self.scroll += self.speed * dt
-        self.flash = max(0.0, self.flash - dt * 2.5)
         self.update_effects(dt, now)
 
         if self.state == "menu":
@@ -823,8 +847,17 @@ class FlappyGame:
         if self.state == "dead":
             if self._free_since is not None and now - self._free_since > LEFT_MAT_S:
                 self._left_after_death = True
-            self.bird_vy = min(700.0, self.bird_vy + 1800.0 * dt)
-            self.bird_y = min(GROUND_Y, self.bird_y + self.bird_vy * dt)
+            if self.bird_y < GROUND_Y or self.bird_vy < 0:
+                self.bird_vy = min(700.0, self.bird_vy + 1800.0 * dt)
+                self.bird_y += self.bird_vy * dt
+            if self.bird_y >= GROUND_Y:
+                # op de kade: een keer stuiteren, dan blijft hij duizelig zitten
+                self.bird_y = GROUND_Y
+                if self.bird_vy > 250.0:
+                    self.dust(BIRD_X, GROUND_Y + BIRD_R)
+                    self.bird_vy = -self.bird_vy * 0.35
+                else:
+                    self.bird_vy = 0.0
             if now - max(self.dead_at, self.last_activity) > BACK_TO_MENU_S:
                 self.state = "menu"
                 self.pipes = []
@@ -893,30 +926,29 @@ class FlappyGame:
         self.draw_bird(world)
         for p in self.particles:
             world.fill(p.color, (int(p.x), int(p.y), p.w, p.h))
+        if self.state == "dead":
+            self.draw_dizzy(world, now)
 
         if shaking:
-            # heftig beginnen, dan uitdempen; in hele blokjes, anders is het wazig
-            amount = 4 * int(4 * min(1.0, (self.shake_until - now) / SHAKE_S) + 0.5)
-            dx = FX.randint(-amount, amount) // 4 * 4
-            dy = FX.randint(-amount, amount) // 4 * 4
+            # een kort wiebeltje heen en weer, twee blokjes ver en uitdempend
+            left = (self.shake_until - now) / SHAKE_S
+            dx = 4 * int(round(math.sin(now * 70.0) * 2.0 * min(1.0, left * 1.5)))
             screen.fill(self.theme.ink)
-            screen.blit(self.canvas, (dx, dy))
-
-        if self.flash > 0:
-            glow = int(170 * self.flash)
-            screen.fill((glow, glow, glow), special_flags=pygame.BLEND_RGB_ADD)
+            screen.blit(self.canvas, (dx, 0))
 
         if self.state == "playing":
             self.draw_score(screen)
             self.draw_countdown(screen, now)
         elif self.state == "menu":
-            self.draw_menu(screen)
+            self.draw_menu(screen, now)
         elif self.state == "warmup":
             self.draw_warmup(screen)
         elif now - self.dead_at < CRASH_S:
             self.draw_score(screen)
         else:
-            self.draw_gameover(screen)
+            self.draw_gameover(screen, now)
+        if self.state == "dead" and self.bird_y >= GROUND_Y and self.bird_vy == 0.0:
+            self.draw_bubble(screen, self.ouch, (BIRD_X + 64, int(self.bird_y) - 12))
         self.draw_floaters(screen, now)
 
         if self.show_debug:
@@ -930,20 +962,27 @@ class FlappyGame:
             # over de score of over het game-over-paneel
             label = pixelfont.render(self.toast, 3, WHITE, outline=None)
             box = label.get_rect(midtop=(WIDTH // 2, 184))
-            self.draw_box(screen, box.inflate(36, 24), self.theme.ink)
+            self.draw_panel(screen, box.inflate(40, 28))
             screen.blit(label, box)
-
-    def draw_box(self, screen, rect, fill):
-        """Een blok met een rode rand, zoals het doek van de trampoline."""
-        screen.fill(self.theme.accent, rect)
-        screen.fill(fill, rect.inflate(-8, -8))
 
     def draw_problem(self, screen, problem):
         """Op de trampoline staat geen toetsenbord: zeg in beeld wat er mis is."""
         label = pixelfont.render(problem, 3, WHITE, outline=None)
         box = label.get_rect(center=(WIDTH // 2, HEIGHT - GROUND_H // 2))
-        self.draw_box(screen, box.inflate(40, 24), (150, 24, 32))
+        screen.fill(self.theme.accent, box.inflate(40, 24))
+        screen.fill((150, 24, 32), box.inflate(32, 16))
         screen.blit(label, box)
+
+    def draw_dizzy(self, screen, now):
+        """Sterretjes die rond zijn kop draaien, zoals in een tekenfilm."""
+        if self.star is None or self.bird_y < GROUND_Y or self.bird_vy != 0.0:
+            return
+        center_x, center_y = BIRD_X + 20, self.bird_y - 34
+        for i in range(3):
+            angle = now * 3.0 + i * 2.0 * math.pi / 3.0
+            x = center_x + math.cos(angle) * 44
+            y = center_y + math.sin(angle) * 12
+            screen.blit(self.star, self.star.get_rect(center=(int(x) // 4 * 4, int(y) // 4 * 4)))
 
     def squash(self, now):
         """Hoeveel breder en lager de raaf is: hij veert mee met je afzet."""
@@ -956,6 +995,24 @@ class FlappyGame:
                 return w0 + (w1 - w0) * f, h0 + (h1 - h0) * f
         return 1.0, 1.0
 
+    def bird_face(self, now):
+        """Welk gezicht: blij na een punt of een superprong, anders af en toe knipperen."""
+        if self.state == "dead":
+            return "dazed"
+        if self.state == "playing" and (now - self.score_pop_at < HAPPY_S or
+                                        now - self.last_cheer < HAPPY_S):
+            return "happy"
+        if self.state == "menu" and self.waving(now):
+            return "happy"
+        if now < self.blink_until:
+            return "blink"
+        return None
+
+    @staticmethod
+    def waving(now):
+        """In het beginscherm zwaait de raaf af en toe met zijn vleugel."""
+        return now % 4.0 < 0.9
+
     def draw_bird(self, screen):
         now = time.monotonic()
         angle = max(-70.0, min(25.0, -self.bird_vy * 0.08))
@@ -963,18 +1020,27 @@ class FlappyGame:
         since = now - self.last_flap_t
         frame = 1 if since < 0.10 else 2 if since < 0.24 else 0
         if self.state == "menu":
-            # af en toe een vleugelslag, om te laten zien dat hij leeft
             angle = 0.0
-            frame = (1, 2, 0)[int(now * 10) % 3] if now % 1.6 < 0.3 else 0
-        if self.state == "dead" and self.dead_frame is not None:
-            frame = "dead"
-        base = self.dead_frame if frame == "dead" else self.bird_frames[frame]
+            frame = (2, 0)[int(now * 7) % 2] if self.waving(now) else 0
+        face = self.bird_face(now)
+        if self.state == "dead" and (self.bird_y < GROUND_Y or self.dead_frame is None
+                                     or "dazed" not in self.face_frames):
+            # tijdens de val: vleugels omhoog van schrik
+            face, frame = "dead", 0
+        elif self.state == "dead":
+            angle, frame = 0.0, 0     # beduusd op de kade
+        if face == "dead":
+            base = self.dead_frame if self.dead_frame is not None else self.bird_frames[0]
+        elif face in self.face_frames:
+            base = self.face_frames[face][frame]
+        else:
+            base = self.bird_frames[frame]
         sx, sy = self.squash(now)
         size = (max(1, int(round(base.get_width() * sx))), max(1, int(round(base.get_height() * sy))))
-        halo = self.theme.bird_halo() if hasattr(self.theme, "bird_halo") else None
+        halo = self.theme.bird_halo()
         # de hoek afronden op 5 graden, dan hoeft hij maar een keer per stand
         # gedraaid te worden in plaats van elk frame opnieuw
-        key = (frame, int(round(angle / 5.0)), size, halo)
+        key = (face, frame, int(round(angle / 5.0)), size, halo)
         bird = self._bird_cache.get(key)
         if bird is None:
             if size != base.get_size():
@@ -983,7 +1049,7 @@ class FlappyGame:
                 base = with_halo(base, halo)
             # Eerst draaien, dan pas opblazen: zo blijft ook een schuine raaf
             # uit hele blokjes bestaan.
-            bird = pygame.transform.rotate(base, key[1] * 5.0)
+            bird = pygame.transform.rotate(base, key[2] * 5.0)
             pixel = self.theme.pixel
             if pixel > 1:
                 bird = pygame.transform.scale(bird, (bird.get_width() * pixel, bird.get_height() * pixel))
@@ -998,13 +1064,14 @@ class FlappyGame:
                               outline=self.theme.ink, shadow=shadow)
 
     @staticmethod
-    def blink(now, period=0.8, on=0.55):
-        return now % period < on
+    def bob(now, speed=3.5):
+        """Zacht op en neer deinen, in hele blokjes: vriendelijker dan knipperen."""
+        return 4 * int(round(math.sin(now * speed)))
 
     def draw_score(self, screen):
         pop = (time.monotonic() - self.score_pop_at) / 0.25
-        size = 12 + (int(round(4 * (1.0 - pop))) if pop < 1.0 else 0)
-        self.say(screen, str(self.score), (WIDTH // 2, 84), size, shadow=self.theme.accent)
+        size = 12 + (int(round(3 * (1.0 - pop))) if pop < 1.0 else 0)
+        self.say(screen, str(self.score), (WIDTH // 2, 84), size, shadow=self.theme.shadow)
         if self.last_height is not None:
             self.say(screen, "sprong %d cm" % round(self.last_height), (WIDTH // 2, 158), 3,
                      self.theme.text_dim)
@@ -1016,51 +1083,71 @@ class FlappyGame:
         stage = int(elapsed // COUNT_STEP_S)
         if stage > 3:
             return
-        # elk getal springt groot in beeld en zakt dan terug
+        # elk getal wipt even op en zakt dan terug
         f = (elapsed % COUNT_STEP_S) / COUNT_STEP_S
-        size = 18 + int(round(10 * (1.0 - f) ** 3))
+        size = 18 + int(round(4 * (1.0 - f) ** 2))
         text, color = ("GO!", self.theme.gold) if stage == 3 else (str(3 - stage), WHITE)
-        self.say(screen, text, (WIDTH // 2, HEIGHT // 2 + 10), size, color, shadow=self.theme.accent)
+        self.say(screen, text, (WIDTH // 2, HEIGHT // 2 + 10), size, color, shadow=self.theme.shadow)
 
     def draw_floaters(self, screen, now):
         for text, x, y, born, life, color in self.floaters:
             age = now - born
-            if age > life * 0.7 and int(age * 14) % 2:
-                continue            # knipperend weg, zoals in de hal
-            size = 6 if age > 0.08 else 8
-            self.say(screen, text, (x, y - 70 * age), size, color, shadow=self.theme.accent)
+            size = 6 if age > 0.08 else 7
+            self.say(screen, text, (x, y - 60 * age), size, color, shadow=self.theme.shadow)
 
     def draw_panel(self, screen, rect):
+        """Een paneel met een zachte rand en ronde hoekjes."""
         panel = self._panels.get(rect.size)
         if panel is None:
             w, h = rect.size
             panel = pygame.Surface(rect.size, pygame.SRCALPHA)
-            panel.fill(self.theme.panel, (8, 8, w - 16, h - 16))
-            # een rode rand van twee blokjes, met afgeknipte hoeken
-            for part in ((4, 0, w - 8, 8), (4, h - 8, w - 8, 8), (0, 4, 8, h - 8), (w - 8, 4, 8, h - 8)):
-                panel.fill(self.theme.accent, part)
+            panel.fill(self.theme.panel, (4, 8, w - 8, h - 16))
+            panel.fill(self.theme.panel, (8, 4, w - 16, h - 8))
+            edge = self.theme.panel_edge
+            for part in ((8, 0, w - 16, 4), (8, h - 4, w - 16, 4), (0, 8, 4, h - 16), (w - 4, 8, 4, h - 16),
+                         (4, 4, 4, 4), (w - 8, 4, 4, 4), (4, h - 8, 4, 4), (w - 8, h - 8, 4, 4)):
+                panel.fill(edge, part)
+            if len(self._panels) > 40:
+                self._panels.clear()
             self._panels[rect.size] = panel
         screen.blit(panel, rect.topleft)
+
+    def draw_bubble(self, screen, text, bottomleft):
+        """Een tekstwolkje, met een puntje naar de raaf."""
+        label = pixelfont.render(text, 3, self.theme.ink, outline=None)
+        box = label.get_rect(bottomleft=bottomleft).inflate(32, 24)
+        box.bottomleft = bottomleft
+        edge, fill = self.theme.ink, self.theme.bubble
+        screen.fill(edge, box.inflate(0, -8))
+        screen.fill(edge, box.inflate(-8, 0))
+        screen.fill(fill, box.inflate(-8, -16))
+        screen.fill(fill, box.inflate(-16, -8))
+        # het puntje, linksonder
+        for i, width in enumerate((16, 12, 8, 4)):
+            screen.fill(edge, (box.left + 12, box.bottom - 4 + i * 4, width + 4, 4))
+            screen.fill(fill, (box.left + 16, box.bottom - 4 + i * 4, width - 4, 4))
+        screen.blit(label, label.get_rect(center=box.center))
 
     @property
     def simulated(self):
         return self.sensor.name == "simulatie"
 
-    def draw_menu(self, screen):
-        now = time.monotonic()
+    def draw_menu(self, screen, now):
         self.say(screen, self.theme.title, (WIDTH // 2, 124), 13, shadow=self.theme.accent)
         rect = pygame.Rect(0, 0, 880, 300)
         rect.midtop = (WIDTH // 2, 220)
         self.draw_panel(screen, rect)
         prompt = "SPATIE om te beginnen" if self.simulated else "SPRING om te beginnen"
-        if self.blink(now):
-            self.say(screen, prompt, (WIDTH // 2, rect.top + 64), 5, self.theme.gold)
+        self.say(screen, prompt, (WIDTH // 2, rect.top + 64 + self.bob(now)), 5, self.theme.gold)
         self.say(screen, "hoger springen = stijgen", (WIDTH // 2, rect.top + 130), 4, self.theme.text_dim)
         self.say(screen, "lager springen = zakken", (WIDTH // 2, rect.top + 170), 4, self.theme.text_dim)
         self.say(screen, "beste score: %d" % self.best, (WIDTH // 2, rect.top + 236), 4)
         how = ("simulatie: spatie = springen, pijltjes = hoger / lager" if self.simulated
                else "D = meter   F = volledig scherm   Esc = stoppen")
         self.say(screen, how, (WIDTH // 2, HEIGHT - 28), 2, self.theme.text_faint)
+        if self.waving(now):
+            greeting = GREETINGS[int(now // 4.0) % len(GREETINGS)]
+            self.draw_bubble(screen, greeting, (BIRD_X + 44, int(self.bird_y) - 36))
 
     def draw_warmup(self, screen):
         # rechts van de raaf: die moet je juist zien meewippen bij elke sprong
@@ -1071,31 +1158,27 @@ class FlappyGame:
         self.say(screen, "spring zoals je normaal springt", (rect.centerx, rect.top + 124), 3,
                  self.theme.text_dim)
 
-        # blokjes die vollopen, zodat je ziet hoe lang het nog duurt
+        # hartjes die vollopen, zodat je ziet hoe lang het nog duurt
         done = len(self._warmup_heights)
-        step, block = 52, 32
+        step = 56
         left = rect.centerx - (self.warmup_jumps - 1) * step // 2
         for i in range(self.warmup_jumps):
-            box = pygame.Rect(0, 0, block, block)
-            box.center = (left + i * step, rect.top + 190)
             if i < done:
-                screen.fill(self.theme.ink, box)
-                screen.fill(self.theme.accent, box.inflate(-8, -8))
-                screen.fill(WHITE, (box.left + 4, box.top + 4, 8, 4))
+                self.say(screen, "\u2665", (left + i * step, rect.top + 190), 6, self.theme.accent)
             else:
-                screen.fill(self.theme.text_faint, box)
-                screen.fill(self.theme.ink, box.inflate(-8, -8))
+                self.say(screen, "\u2661", (left + i * step, rect.top + 190), 6, self.theme.text_faint)
 
-    def draw_gameover(self, screen):
-        now = time.monotonic()
+    def draw_gameover(self, screen, now):
         rect = pygame.Rect(0, 0, 780, 460)
-        rect.center = (WIDTH // 2, HEIGHT // 2 - 26)
+        rect.center = (WIDTH // 2, HEIGHT // 2 - 44)
         self.draw_panel(screen, rect)
         self.say(screen, "GAME OVER", (WIDTH // 2, rect.top + 66), 9, self.theme.accent)
-        self.say(screen, str(self.score), (WIDTH // 2, rect.top + 196), 14, shadow=self.theme.accent)
+        self.say(screen, str(self.score), (WIDTH // 2, rect.top + 196), 14, shadow=self.theme.shadow)
         if self.new_record:
-            if self.blink(now, 0.5, 0.35):
-                self.say(screen, "nieuw record!", (WIDTH // 2, rect.top + 300), 5, self.theme.gold)
+            # goud en rood om en om, en deinen: dit mag gezien worden
+            color = self.theme.gold if now % 0.5 < 0.25 else self.theme.accent
+            self.say(screen, "nieuw record!", (WIDTH // 2, rect.top + 300 + self.bob(now, 6.0)), 5,
+                     color, shadow=self.theme.ink)
         else:
             self.say(screen, "beste score: %d" % self.best, (WIDTH // 2, rect.top + 300), 4,
                      self.theme.text_dim)
@@ -1104,13 +1187,12 @@ class FlappyGame:
                      (WIDTH // 2, rect.top + 346), 3, self.theme.text_faint)
         wait = self.restart_delay - (now - self.dead_at)
         if wait > 0:
-            self.say(screen, "even wachten...", (WIDTH // 2, rect.top + 404), 4, self.theme.text_faint)
+            self.say(screen, "even uitrusten...", (WIDTH // 2, rect.top + 404), 4, self.theme.text_faint)
         else:
             prompt = "SPRING om opnieuw te spelen"
             if self.simulated and not self.sensor.jumping:
                 prompt = "SPATIE om opnieuw te spelen"
-            if self.blink(now):
-                self.say(screen, prompt, (WIDTH // 2, rect.top + 404), 4, self.theme.gold)
+            self.say(screen, prompt, (WIDTH // 2, rect.top + 404 + self.bob(now)), 4, self.theme.gold)
 
     def draw_debug(self, screen):
         tracker, sensor = self.tracker, self.sensor

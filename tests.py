@@ -1041,7 +1041,7 @@ class FeedbackTest(GameTestBase):
         self.play(spel, sim, 2.0)
         self.assertIn("jump_low", spel.sounds.played)
 
-    def test_geraakt_is_kraa_en_muziek_uit(self):
+    def test_geraakt_is_bonk_en_muziek_uit(self):
         spel, sim = self.warm()
         spel.best = 99
         spel.die()

@@ -119,23 +119,28 @@ piezo-versie staat nog in de git-geschiedenis.
 
 ### Wat je ziet en hoort
 
-Het spel ziet eruit als een oude arcadekast: pixel art, blokletters en
-chiptune. Alles wordt in code gemaakt, er zijn geen plaatjes of
+Het spel ziet eruit als een oude arcadekast, maar dan lief en grappig: pixel
+art, blokletters met een rode schaduw en chiptune. De raaf heeft karakter,
+er zijn geen flitsen of harde klappen, en doodgaan is vooral om te lachen,
+zodat het voor alle leeftijden leuk is. Alles wordt in code gemaakt, er zijn geen plaatjes of
 geluidsbestanden.
 
 | moment | wat er gebeurt |
 | --- | --- |
-| iemand stapt op | een muntje in de kast, en de muziek begint |
-| je sprong meten | elke sprong een toon hoger, tot een akkoordje |
+| niemand speelt | de raaf zwaait af en toe en zegt HOI!, SPRING MAAR! of KOM JE? |
+| iemand stapt op | een vrolijk "tu-de-ding", en de muziek begint |
+| je sprong meten | elke sprong een toon hoger en een hartje erbij, tot een akkoordje |
 | start | 3, 2, 1, GO! (de eerste toren is dan nog ver weg) |
 | gewoon springen | een zacht "boing", en de raaf veert mee: eerst plat, dan lang |
-| hoger springen | "wiep!" omhoog |
-| lager springen | een dof "bwop" omlaag |
-| veel hoger (1,6 keer je normale sprong) | "wiiieee", sterretjes en een juichkreet: HOGER!, WOEHOE!, HOPPA! |
-| door een gat | een muntje, en elke tien punten een loopje en een compliment |
+| hoger springen | een fluitje omhoog |
+| lager springen | een fluitje omlaag |
+| veel hoger (1,6 keer je normale sprong) | een lang fluitje, sterretjes en een juichkreet: HOGER!, WOEHOE!, HOPPA! |
+| door een gat | het muntje uit de speelhal en de raaf kijkt blij; elke tien punten een loopje en een compliment |
 | op het nippertje | een zucht van opluchting en "OEF!" |
-| geraakt | KRAA!, veren in het rond, het scherm schudt, en een treurige trombone. De raaf ligt met kruisjes als ogen op de kade |
-| nieuw record | KRAA! en dan een fanfare, en NIEUW RECORD! knippert |
+| geraakt | "bonk", "oh-oh" en een treurig trombonetje. Het beeld wiebelt even, een paar veertjes dwarrelen, en de raaf stuitert op de kade en blijft duizelig zitten, met sterretjes rond zijn kop. "OEPS!" zegt hij (of AU!, OEI!), en dan GAME OVER |
+| nieuw record | "bonk" en dan een fanfare, en NIEUW RECORD! deint, in goud en rood om en om |
+
+De raaf knippert af en toe met zijn ogen, ook tijdens het spelen.
 
 **Hoe verder je komt, hoe later het wordt.** Bij elk punt schuift de lucht
 een stukje op: na 10 punten is het gouden middag, na 20 gaat de zon onder
@@ -144,8 +149,9 @@ ramen, na 40 ochtendrood en na 50 weer dag. 's Nachts krijgt de raaf een
 randje maanlicht, anders zie je hem niet. Een goede beurt voelt zo als een
 reis, en je ziet meteen hoe ver iemand kwam.
 
-Het rood van de trampoline komt terug als accent: de sjaal van de raaf, de
-vaantjes op de torens en de randen van de panelen.
+Het rood van de trampoline komt terug: de sjaal van de raaf, de vaantjes op
+de torens, de randen van de panelen, de schaduw onder de grote teksten en de
+hartjes.
 
 ### Thema's
 
@@ -154,7 +160,7 @@ eenmalig met `--theme`:
 
 | thema | wat je ziet |
 | --- | --- |
-| `arcade` | standaard: pixel art, de raaf met een rode sjaal langs de Maas, van ochtend tot nacht |
+| `arcade` | standaard: lieve pixel art, de raaf met een rode sjaal langs de Maas, van ochtend tot nacht |
 | `ravenstein-dag` | de raaf boven het zonnige vestingstadje, gekleurde gevels, rode daken, wolken en vaantjes op de torens |
 | `ravenstein` | hetzelfde stadje in silhouet bij avondlicht, wat rustiger |
 | `klassiek` | het gele vogeltje met groene pijpen |
@@ -343,14 +349,14 @@ van normaal naar hard in een of twee sprongen.
 
 | `sound.style` | wat je hoort |
 | --- | --- |
-| `arcade` | standaard: chiptune, met een eigen geluid voor elke soort sprong en muziek tijdens het spelen (zie [Wat je ziet en hoort](#wat-je-ziet-en-hoort)) |
+| `arcade` | standaard: chiptune, met zachte fluitjes voor elke soort sprong, muntjes, piepjes bij het aftellen en een huppelend deuntje tijdens het spelen (zie [Wat je ziet en hoort](#wat-je-ziet-en-hoort)) |
 | `trampoline` | een dommig "boing" met naveren |
 | `piep` | nette korte piepjes |
 
 | instelling | betekenis |
 | --- | --- |
 | `sound.music` | achtergrondmuziek tijdens het spelen (alleen bij `arcade`); in het beginscherm is het stil |
-| `sound.music_volume` | 0 tot 1, standaard 0.25: zachter dan de geluidjes, zodat je je sprongen blijft horen |
+| `sound.music_volume` | 0 tot 1, standaard 0.2: zachter dan de geluidjes, zodat je je sprongen blijft horen |
 
 ```bash
 ./start.sh --sound piep     # eenmalig de rustige variant

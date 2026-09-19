@@ -2,11 +2,11 @@
 
 Drie sets, om te wisselen met sound.style in config.json:
 
-* arcade      chiptune zoals op een oude spelcomputer: blokgolven, een
-              driehoeksbas en ruis als drums. Een eigen geluid voor een lage,
-              gewone en hoge sprong, een muntje per punt, 3-2-1-GO, een schor
-              KRAA! en een treurige trombone bij game over. Met muziek.
-              Standaard.
+* arcade      chiptune, lief met een arcade-randje. De sprongen zijn zachte
+              fluitjes (omhoog of omlaag), vriendelijk voor alle leeftijden;
+              een punt is het klassieke muntje, en het aftellen de piepjes
+              van de speelhal. Bij game over een "bonk", "oh-oh" en een
+              treurig trombonetje. Met een huppelend deuntje. Standaard.
 * trampoline  een dommig "boing" met naveren.
 * piep        nette korte piepjes.
 
@@ -166,34 +166,48 @@ def notes(names, ms, **kw):
 # -- de arcade-set ------------------------------------------------------------
 
 
-def _caw():
-    """KRAA! Een schorre, nasale kreet die in toonhoogte wegzakt."""
-    kraa = tone(300, 640, 430, shape="square", duty=0.18, volume=0.26, attack=0.012,
-                release=0.08, bend=1.6, tremolo_hz=38, tremolo=0.55, noise=0.35)
-    return kraa
+def _bonk():
+    """Bonk! Een hol klopje, zoals een kokosnoot, met een doffe plof eronder."""
+    return mix(tone(90, 620, 300, shape="sine", volume=0.24, decay=28.0, release=0.02),
+               tone(160, 150, 60, shape="sine", volume=0.28, decay=16.0, bend=0.6, release=0.03))
+
+
+def _uh_oh():
+    """Oh-oh: twee zachte noten omlaag, zoals in een tekenfilm."""
+    voice = dict(shape="triangle", volume=0.34, attack=0.02, release=0.05)
+    return seq(tone(170, midi("E5"), **voice), silence(40),
+               tone(340, midi("C#5"), midi("C5"), vibrato_hz=6, vibrato=0.02, bend=3.0, **voice))
 
 
 def _trombone():
-    """Wah wah wah waaaah: vier noten omlaag, elke noot gaat open als een wah."""
-    wah = dict(shape="square", duty=0.06, duty_end=0.45, volume=0.17, attack=0.03, release=0.06)
-    return seq(tone(330, midi("G4"), **wah), silence(40),
-               tone(330, midi("F#4"), **wah), silence(40),
-               tone(330, midi("F4"), **wah), silence(40),
-               tone(1100, midi("E4"), vibrato_hz=5.5, vibrato=0.025, decay=0.9, **wah))
+    """Wah wah wah waaaah, maar zacht: een driehoek met een beetje wah erdoor."""
+    wah = dict(shape="square", duty=0.08, duty_end=0.4, volume=0.06, attack=0.03, release=0.06)
+    body = dict(shape="triangle", volume=0.22, attack=0.03, release=0.06)
+    parts = []
+    for note, ms in (("G4", 300), ("F#4", 300), ("F4", 300)):
+        parts += [mix(tone(ms, midi(note), **wah), tone(ms, midi(note), **body)), silence(40)]
+    last = dict(vibrato_hz=5.5, vibrato=0.025, decay=1.1)
+    parts.append(mix(tone(950, midi("E4"), **dict(wah, **last)), tone(950, midi("E4"), **dict(body, **last))))
+    return seq(*parts)
 
 
 def _fanfare():
     """Ta-ta-ta-taaa, ta-taaa: een nieuw record."""
-    horn = dict(shape="square", duty=0.25, volume=0.15, release=0.03)
-    body = dict(shape="triangle", volume=0.14, release=0.03)
-    return mix(
-        seq(tone(110, midi("G5"), **horn), silence(20), tone(110, midi("G5"), **horn), silence(20),
-            tone(110, midi("G5"), **horn), silence(20), tone(420, midi("C6"), decay=1.5, **horn),
-            silence(60), tone(140, midi("A5"), **horn), silence(20),
-            tone(700, midi("C6"), vibrato_hz=6, vibrato=0.012, decay=1.8, **horn)),
-        seq(tone(130, midi("G4"), **body), tone(130, midi("G4"), **body), tone(130, midi("G4"), **body),
-            tone(480, midi("C5"), decay=1.5, **body), tone(160, midi("A4"), **body),
-            tone(700, midi("C5"), decay=1.8, **body)))
+    horn = dict(shape="square", duty=0.5, volume=0.06, release=0.03)
+    body = dict(shape="triangle", volume=0.26, release=0.03)
+    melody = [("G5", 110), (None, 20), ("G5", 110), (None, 20), ("G5", 110), (None, 20),
+              ("C6", 420), (None, 60), ("A5", 140), (None, 20), ("C6", 700)]
+    layers = []
+    for style in (horn, body):
+        part = []
+        for note, ms in melody:
+            if note is None:
+                part.append(silence(ms))
+            else:
+                decay = 1.6 if ms > 300 else 0.0
+                part.append(tone(ms, midi(note), decay=decay, **style))
+        layers.append(seq(*part))
+    return mix(*layers)
 
 
 # De toonladder voor het inmeten: elke sprong een stapje hoger, in de toon
@@ -202,50 +216,59 @@ WARMUP_SCALE = ["C5", "D5", "E5", "G5", "A5", "C6", "D6", "E6", "G6", "A6", "C7"
 
 
 def _arcade():
-    pluck = dict(shape="square", duty=0.125, volume=0.14, decay=14.0, release=0.04)
+    # Een zacht getokkeld noot: driehoek, met een vleugje blokgolf voor wat glans
+    def pluck(note, ms=180, volume=0.3):
+        return mix(tone(ms, midi(note), shape="triangle", volume=volume, decay=12.0, release=0.04),
+                   tone(ms, midi(note), shape="square", duty=0.5, volume=volume * 0.15, decay=16.0,
+                        release=0.04))
+
+    whistle = dict(shape="triangle", release=0.04)
     sounds = {
-        # een sprong die de raaf laat zakken: een dof "bwop" omlaag
-        "jump_low": tone(150, 300, 150, shape="square", duty=0.5, volume=0.16, decay=9.0,
-                         bend=0.6, release=0.04),
+        # een sprong die de raaf laat zakken: een fluitje omlaag, "bwoep"
+        "jump_low": tone(170, 520, 250, volume=0.34, decay=7.0, bend=0.7, **whistle),
         # gewoon springen: een zacht veertje. Klinkt bij elke sprong, dus niet
         # te hard en niet te lang, anders gaat het vervelen
         "jump": tone(170, 230, 330, shape="triangle", volume=0.30, vibrato_hz=24, vibrato=0.08,
                      decay=11.0, release=0.04),
-        # hoger springen: "wiep!" omhoog
-        "jump_high": tone(190, 330, 880, shape="square", duty=0.25, volume=0.13, decay=5.0,
-                          bend=1.5, release=0.04),
-        # veel hoger: "wiiieee" met sterretjes erachteraan
-        "jump_super": seq(tone(260, 330, 1320, shape="square", duty=0.25, volume=0.13, bend=1.4,
-                               vibrato_hz=12, vibrato=0.02, release=0.02),
-                          notes(["G6", "C7", "E7"], 55, shape="triangle", volume=0.20, decay=10.0)),
-        # een punt: het muntje
-        "score": seq(tone(60, midi("B5"), shape="square", volume=0.10, release=0.005),
-                     tone(300, midi("E6"), shape="square", volume=0.10, decay=9.0)),
+        # hoger springen: een fluitje omhoog, "fwiep!"
+        "jump_high": tone(200, 400, 900, volume=0.30, decay=4.0, bend=1.3,
+                          vibrato_hz=14, vibrato=0.015, **whistle),
+        # veel hoger: een lang fluitje omhoog met sterretjes erachteraan
+        "jump_super": seq(tone(280, 380, 1300, volume=0.28, bend=1.4, vibrato_hz=12,
+                               vibrato=0.02, release=0.02, shape="triangle"),
+                          notes(["G6", "C7", "E7"], 60, shape="triangle", volume=0.22, decay=10.0)),
+        # een punt: het muntje uit de speelhal, met een driehoek eronder
+        # zodat het niet schel wordt
+        "score": seq(mix(tone(60, midi("B5"), shape="square", volume=0.07, release=0.005),
+                         tone(60, midi("B5"), shape="triangle", volume=0.14, release=0.005)),
+                     mix(tone(320, midi("E6"), shape="square", volume=0.07, decay=9.0),
+                         tone(320, midi("E6"), shape="triangle", volume=0.14, decay=8.0))),
         # elke tien punten een loopje
-        "milestone": seq(notes(["C5", "E5", "G5", "C6", "E6", "G6"], 50, shape="square", duty=0.25,
-                               volume=0.12, release=0.01),
-                         tone(360, midi("C7"), shape="square", duty=0.25, volume=0.12, decay=5.0)),
+        "milestone": seq(notes(["C5", "E5", "G5", "C6", "E6", "G6"], 55, shape="square", duty=0.25,
+                               volume=0.10, release=0.01),
+                         mix(tone(400, midi("C7"), shape="square", duty=0.25, volume=0.09, decay=5.0),
+                             tone(400, midi("C7"), shape="triangle", volume=0.16, decay=5.0))),
         # op het nippertje erdoor: een zucht van opluchting
-        "phew": hiss(260, volume=0.16, attack=0.12, release=0.12, color=0.25, color_end=0.9, seed=4),
+        "phew": hiss(260, volume=0.14, attack=0.12, release=0.12, color=0.25, color_end=0.9, seed=4),
         # er komt iemand spelen: het muntje in de kast
-        "coin": seq(tone(50, midi("C6"), shape="square", volume=0.11, release=0.005),
-                    tone(50, midi("G6"), shape="square", volume=0.11, release=0.005),
-                    tone(200, midi("C7"), shape="square", volume=0.11, decay=8.0)),
+        "coin": seq(tone(50, midi("C6"), shape="square", volume=0.09, release=0.005),
+                    tone(50, midi("G6"), shape="square", volume=0.09, release=0.005),
+                    mix(tone(220, midi("C7"), shape="square", volume=0.08, decay=8.0),
+                        tone(220, midi("C7"), shape="triangle", volume=0.14, decay=8.0))),
         # klaar met meten: een akkoordje omhoog
-        "ready": seq(notes(["C5", "E5", "G5"], 70, **pluck),
-                     tone(320, midi("C6"), shape="square", duty=0.125, volume=0.14, decay=5.0)),
+        "ready": seq(pluck("C5", 80), pluck("E5", 80), pluck("G5", 80), pluck("C6", 340)),
         # 3, 2, 1 ... GO!
-        "count": tone(120, midi("A4"), shape="square", volume=0.12, release=0.02),
-        "go": tone(450, midi("A5"), shape="square", volume=0.13, decay=2.5, release=0.05),
-        # geraakt: KRAA! en dan de treurige trombone
-        "gameover": seq(_caw(), silence(260), _trombone()),
-        # geraakt, maar wel een nieuw record: KRAA! en dan een fanfare
-        "record": seq(_caw(), silence(200), _fanfare()),
+        "count": mix(tone(120, midi("A4"), shape="square", volume=0.08, release=0.02),
+                     tone(120, midi("A4"), shape="triangle", volume=0.14, release=0.02)),
+        "go": mix(tone(450, midi("A5"), shape="square", volume=0.09, decay=2.5, release=0.05),
+                  tone(450, midi("A5"), shape="triangle", volume=0.16, decay=2.5, release=0.05)),
+        # geraakt: bonk, oh-oh, en een treurig trombonetje
+        "gameover": seq(_bonk(), silence(120), _uh_oh(), silence(220), _trombone()),
+        # geraakt, maar wel een nieuw record: bonk en dan een fanfare
+        "record": seq(_bonk(), silence(260), _fanfare()),
     }
     for index, name in enumerate(WARMUP_SCALE):
-        sounds["warmup%d" % index] = mix(tone(180, midi(name), **pluck),
-                                         tone(180, midi(name) / 2, shape="triangle", volume=0.18,
-                                              decay=10.0, release=0.04))
+        sounds["warmup%d" % index] = pluck(name)
     return sounds
 
 
@@ -283,7 +306,7 @@ FALLBACK = {
 # -- muziek -------------------------------------------------------------------
 
 
-BPM = 132
+BPM = 124      # huppelen, niet jagen
 
 # Akkoorden per maat, een maat is acht achtsten. Twee akkoorden in een maat
 # krijgen elk de helft.
@@ -368,12 +391,14 @@ def build_music(rate=RATE):
         wave = _pulse(freq, count, duty, rate) if shape == "square" else _triangle(freq, count, rate)
         return [w * e for w, e in zip(wave, envelope(count, decay, gate))]
 
-    # de melodie: een smalle blokgolf, kort aangeslagen
+    # de melodie: een fluitje (driehoek) met een vleugje blokgolf, kort aangeslagen
     position = 0
     for name, length in MELODY:
         count = eighth * length
         if name:
-            add(position, voice(midi(name), count, "square", duty=0.25, decay=3.0, gate=0.85), 0.20)
+            freq = midi(name)
+            add(position, voice(freq, count, "triangle", decay=2.5, gate=0.8), 0.26)
+            add(position, voice(freq, count, "square", duty=0.25, decay=3.5, gate=0.75), 0.07)
         position += count
 
     # bas: de grondtoon en een octaaf hoger om en om, zoals een stuiterbal
@@ -385,9 +410,9 @@ def build_music(rate=RATE):
             for step in range(per_chord):
                 start = (bar * 8 + part * per_chord + step) * eighth
                 freq = root if step % 2 == 0 else root * 2
-                add(start, voice(freq, eighth, "triangle", decay=2.0, gate=0.8), 0.30)
+                add(start, voice(freq, eighth, "triangle", decay=3.0, gate=0.7), 0.26)
 
-    # arpeggio: zacht getokkel van het akkoord in zestienden, voor wat glans
+    # arpeggio: heel zacht getokkel van het akkoord, voor wat glans
     sixteenth = eighth // 2
     for bar, chords in enumerate(PROGRESSION):
         per_chord = 16 // len(chords)
@@ -395,24 +420,23 @@ def build_music(rate=RATE):
             tones = [midi(n + "5") for n in CHORDS[chord]]
             for step in range(per_chord):
                 start = (bar * 16 + part * per_chord + step) * sixteenth
-                add(start, voice(tones[step % 3], sixteenth, "square", duty=0.125, decay=12.0,
-                                 gate=0.7), 0.05)
+                add(start, voice(tones[step % 3], sixteenth, "triangle", decay=14.0, gate=0.7), 0.06)
 
-    # drums: bas op 1 en 3, klap op 2 en 4, hihat ertussen
-    kick = tone(110, 150, 45, shape="sine", volume=1.0, decay=18.0, bend=0.4, release=0.01,
+    # drums: een zachte plof op 1 en 3, een tikje op 2 en 4, en een heel zachte
+    # hihat ertussen voor wat vaart
+    kick = tone(110, 130, 50, shape="sine", volume=1.0, decay=20.0, bend=0.4, release=0.01,
                 rate=rate)
-    snare = mix(hiss(120, volume=0.8, decay=22.0, color=0.7, seed=2, rate=rate),
-                tone(60, 190, 140, shape="triangle", volume=0.5, decay=30.0, rate=rate))
-    hat = hiss(30, volume=0.6, decay=90.0, color=1.0, seed=3, rate=rate)
+    tick = hiss(40, volume=0.6, decay=70.0, color=0.5, seed=2, rate=rate)
+    hat = hiss(25, volume=0.6, decay=110.0, color=1.0, seed=3, rate=rate)
     for bar in range(len(PROGRESSION)):
         for step in range(8):
             start = (bar * 8 + step) * eighth
             if step in (0, 4):
-                add(start, kick, 0.38)
+                add(start, kick, 0.32)
             elif step in (2, 6):
-                add(start, snare, 0.16)
+                add(start, tick, 0.09)
             if step % 2 == 1:
-                add(start, hat, 0.07)
+                add(start, hat, 0.035)
 
     peak = max(1e-6, max(abs(v) for v in out))
     return [v * (0.9 / peak) for v in out]
@@ -422,7 +446,7 @@ def build_music(rate=RATE):
 
 
 class Sounds:
-    def __init__(self, enabled=True, style="arcade", music=True, music_volume=0.35, volume=1.0):
+    def __init__(self, enabled=True, style="arcade", music=True, music_volume=0.2, volume=1.0):
         self.enabled = False
         self.style = style if style in STYLES else "arcade"
         self.sounds = {}

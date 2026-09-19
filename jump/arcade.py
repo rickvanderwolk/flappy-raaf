@@ -15,8 +15,9 @@ stukje op, van ochtend via een gouden middag en zonsondergang naar de nacht
 met sterren en verlichte ramen, en dan weer ochtendrood. Een goede beurt voelt
 zo als een reis.
 
-Het rood van de trampoline komt terug als accent: de sjaal van de raaf, de
-vaantjes op de torens en de randen van de panelen.
+Lief en grappig, met een arcade-randje. Het rood van de trampoline komt
+terug in de sjaal van de raaf, de vaantjes, de randen van de panelen en de
+schaduw onder de grote teksten.
 """
 
 import math
@@ -140,7 +141,7 @@ def palette_at(t):
 RAVEN_COLORS = {
     "K": (20, 18, 30), "B": (52, 50, 80), "S": (92, 90, 140), "L": (140, 138, 196),
     "W": (255, 255, 255), "E": (20, 18, 30), "Y": (248, 190, 66), "O": (206, 128, 40),
-    "R": RED, "r": (160, 26, 40),
+    "R": RED, "r": (160, 26, 40), "P": (244, 132, 160),
 }
 
 # Het lijf, zonder vleugel en zonder de slip van de sjaal. De rest gaat er als
@@ -224,6 +225,25 @@ DEAD_EYE = {
     10: "...............WKWKW......",
     11: "................WWW.......",
 }
+# oog dicht: even knipperen
+BLINK_EYE = {
+    8: "................BBB.......",
+    9: "...............BBBBB......",
+    10: "...............SLLLS......",
+    11: "................BBB.......",
+}
+# blij: een lachend oogje en een blosje
+HAPPY_EYE = {
+    8: "................BBB.......",
+    9: "...............BWWWB......",
+    10: "...............WBBBW......",
+    11: "..............PPBBB.......",
+    12: "..............PP..........",
+}
+FACES = {"blink": BLINK_EYE, "happy": HAPPY_EYE, "dazed": DEAD_EYE}
+
+# duizelig na een botsing: sterretjes rond zijn kop
+STAR = [".Y.", "YWY", ".Y."]
 
 
 def sprite(rows, colors, layers=()):
@@ -271,14 +291,18 @@ class ArcadeTheme:
     title = "FLAPPY RAAF"
     pixel = PX
 
-    # kleuren voor tekst en panelen
+    # Kleuren voor tekst en panelen: donker met rood, zoals het doek van de
+    # trampoline, maar met ronde hoekjes
     text = WHITE
-    ink = (16, 14, 22)
+    ink = (22, 18, 34)
+    shadow = RED
     accent = RED
     gold = (255, 208, 64)
-    panel = (14, 12, 20, 228)
-    text_dim = (214, 210, 226)
-    text_faint = (150, 146, 170)
+    panel = (24, 20, 38, 226)
+    panel_edge = RED
+    bubble = (252, 244, 226)       # tekstwolkjes van de raaf
+    text_dim = (226, 220, 240)
+    text_faint = (170, 162, 196)
 
     # de torens
     brick = (186, 98, 74)
@@ -848,3 +872,15 @@ class ArcadeTheme:
     def make_dead_frame(self):
         """Geraakt: vleugels omhoog en kruisjes als ogen."""
         return sprite(RAVEN_BODY, RAVEN_COLORS, (RIBBON_FLAT, WING_UP, DEAD_EYE))
+
+    def make_face_frames(self, face):
+        """De drie vleugelstanden met een ander gezicht: knipperen, blij of duizelig."""
+        eye = FACES.get(face)
+        if eye is None:
+            return None
+        return [sprite(RAVEN_BODY, RAVEN_COLORS, (RIBBON_UP, WING_GLIDE, eye)),
+                sprite(RAVEN_BODY, RAVEN_COLORS, (RIBBON_FLAT, WING_DOWN, eye)),
+                sprite(RAVEN_BODY, RAVEN_COLORS, (RIBBON_UP, WING_UP, eye))]
+
+    def make_star(self):
+        return big(sprite(STAR, RAVEN_COLORS))
