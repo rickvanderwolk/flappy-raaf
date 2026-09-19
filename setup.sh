@@ -35,12 +35,12 @@ if [ "$IS_PI" = "1" ]; then
         python3-dev python3-venv python3-pip \
         python3-pygame \
         libgl1-mesa-dri libegl1 libgles2 libgbm1 \
-        python3-gpiozero python3-lgpio python3-spidev
-    # De venv mag bij de apt-versies van pygame/gpiozero/lgpio/spidev kunnen
+        python3-gpiozero python3-lgpio
+    # De venv mag bij de apt-versies van pygame/gpiozero/lgpio kunnen
     VENV_ARGS="--system-site-packages"
 else
     echo ""
-    echo "Geen Raspberry Pi: alleen pygame wordt geinstalleerd (toetsenbord-modus)."
+    echo "Geen Raspberry Pi: alleen pygame wordt geinstalleerd (simulatie-modus)."
 fi
 
 echo ""
@@ -184,15 +184,6 @@ python tests.py 2>&1 | tail -3
 
 if [ "$IS_PI" = "1" ]; then
     echo ""
-    echo "SPI controleren (alleen nodig voor de analoge ADC-variant)..."
-    if [ -e /dev/spidev0.0 ]; then
-        echo "  SPI staat aan."
-    else
-        echo "  SPI staat uit. Alleen nodig bij een MCP3008:"
-        echo "    sudo raspi-config nonint do_spi 0 && sudo reboot"
-    fi
-
-    echo ""
     read -r -p "Autostart bij opstarten instellen (systemd service)? [j/N] " ANSWER
     if [[ "$ANSWER" =~ ^[jJyY] ]]; then
         CURRENT_USER=$(whoami)
@@ -216,13 +207,7 @@ echo ""
 echo "Klaar."
 echo ""
 echo "------------------------------------------------------------"
-echo "Spelen (toetsenbord):     ./start.sh"
-echo "Spelen in een venster:    ./start.sh --windowed --debug"
+echo "Spelen:                   ./start.sh"
+echo "Zonder trampoline:        ./start.sh --backend sim --windowed --debug"
 echo "Sensor testen:            ./start.sh --monitor"
-echo "Sensor kalibreren:        ./start.sh --calibrate"
-echo ""
-echo "Wisselen naar de sensor: zet in config.json"
-echo '  "input": { "backend": "gpio" }        piezo module met DO pin'
-echo '  "input": { "backend": "adc" }         analoge piezo via MCP3008'
-echo "Of eenmalig:              ./start.sh --backend gpio"
 echo "------------------------------------------------------------"

@@ -8,6 +8,8 @@ pygame>=2.5.0
 # apt-versie linkt tegen de SDL van het systeem en kan wel rechtstreeks naar
 # het scherm tekenen.
 
-# De GPIO/SPI libraries komen op de Raspberry Pi ook uit apt (zie setup.sh),
+# De GPIO libraries komen op de Raspberry Pi ook uit apt (zie setup.sh),
 # omdat die daar betrouwbaarder zijn dan een pip build:
-#   python3-gpiozero  python3-lgpio  python3-spidev
+#   python3-gpiozero  python3-lgpio
+# lgpio is ook waarom de afstandssensor nauwkeurig genoeg is: die geeft de
+# tijdstempel van een flank mee uit de kernel.
