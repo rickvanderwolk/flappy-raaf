@@ -3,8 +3,10 @@
 Een thema levert de kleuren en het tekenwerk: de lucht, de achtergrond, de
 obstakels, de grond en de vogel. Het spel zelf weet niets van kleuren.
 
-Drie thema's:
+Vier thema's:
 
+* arcade           pixel art zoals op een oude spelcomputer, en hoe verder je
+                   komt, hoe later het wordt. Staat in arcade.py.
 * ravenstein-dag   het vestingstadje op een zonnige dag: gekleurde gevels,
                    rode daken, wolken en een vrolijke raaf.
 * ravenstein       hetzelfde stadje in silhouet bij avondlicht.
@@ -18,6 +20,7 @@ import time
 
 import pygame
 
+from .arcade import ArcadeTheme
 from .layout import BIRD_R, GROUND_H, HEIGHT, PIPE_W, WIDTH
 
 WHITE = (255, 255, 255)
@@ -48,6 +51,7 @@ class Theme:
 
     name = "thema"
     title = "FLAPPY RAAF"
+    pixel = 1                       # een plaatje van de vogel is op schermformaat
     sky_top = (94, 175, 226)
     sky_bottom = (176, 220, 240)
     ink = (38, 46, 56)
@@ -55,9 +59,25 @@ class Theme:
     text = WHITE
     text_dim = (190, 210, 230)
     text_faint = (150, 172, 195)
+    accent = (226, 46, 54)          # het rood van de trampoline
+    gold = (255, 208, 64)
 
     def make_background(self):
         return _gradient(self.sky_top, self.sky_bottom)
+
+    def draw_sky(self, surface, background, scroll):
+        surface.blit(background, (0, 0))
+
+    def set_daytime(self, t):
+        """Hoe laat het is, loopt op met de score. Alleen arcade doet er iets mee."""
+
+    def make_dead_frame(self):
+        """Hoe de vogel eruitziet als hij geraakt is; None = gewoon zoals hij vloog."""
+        return None
+
+    def bird_halo(self):
+        """Kleur van een lichtrand om de vogel, of None."""
+        return None
 
     def make_bird_frames(self):
         """Drie standen: zweven, slag omlaag, slag omhoog."""
@@ -749,6 +769,7 @@ class ClassicTheme(Theme):
 
 
 THEMES = {
+    "arcade": ArcadeTheme,
     "ravenstein-dag": SunnyRavensteinTheme,
     "ravenstein": RavensteinTheme,
     "klassiek": ClassicTheme,
@@ -756,4 +777,4 @@ THEMES = {
 
 
 def get_theme(name):
-    return THEMES.get(str(name).lower(), SunnyRavensteinTheme)()
+    return THEMES.get(str(name).lower(), ArcadeTheme)()

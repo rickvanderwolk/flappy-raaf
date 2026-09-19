@@ -48,7 +48,7 @@ DEFAULTS = {
         "restart_delay_ms": 3000,
     },
     "display": {
-        "theme": "ravenstein-dag",
+        "theme": "arcade",
         "fullscreen": True,
         "width": 1280,
         "height": 720,
@@ -56,7 +56,7 @@ DEFAULTS = {
         "show_debug": False,
         "hide_mouse": True,
     },
-    "sound": {"enabled": True, "style": "trampoline"},
+    "sound": {"enabled": True, "style": "arcade", "music": True, "music_volume": 0.25},
 }
 
 DEFAULT_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "config.json")

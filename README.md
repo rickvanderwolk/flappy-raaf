@@ -117,14 +117,45 @@ sprong, niet hoe snel je springt. Op een trampoline is sneller springen ook
 bijna altijd lager springen, want je ritme is vooral je tijd in de lucht. De
 piezo-versie staat nog in de git-geschiedenis.
 
+### Wat je ziet en hoort
+
+Het spel ziet eruit als een oude arcadekast: pixel art, blokletters en
+chiptune. Alles wordt in code gemaakt, er zijn geen plaatjes of
+geluidsbestanden.
+
+| moment | wat er gebeurt |
+| --- | --- |
+| iemand stapt op | een muntje in de kast, en de muziek begint |
+| je sprong meten | elke sprong een toon hoger, tot een akkoordje |
+| start | 3, 2, 1, GO! (de eerste toren is dan nog ver weg) |
+| gewoon springen | een zacht "boing", en de raaf veert mee: eerst plat, dan lang |
+| hoger springen | "wiep!" omhoog |
+| lager springen | een dof "bwop" omlaag |
+| veel hoger (1,6 keer je normale sprong) | "wiiieee", sterretjes en een juichkreet: HOGER!, WOEHOE!, HOPPA! |
+| door een gat | een muntje, en elke tien punten een loopje en een compliment |
+| op het nippertje | een zucht van opluchting en "OEF!" |
+| geraakt | KRAA!, veren in het rond, het scherm schudt, en een treurige trombone. De raaf ligt met kruisjes als ogen op de kade |
+| nieuw record | KRAA! en dan een fanfare, en NIEUW RECORD! knippert |
+
+**Hoe verder je komt, hoe later het wordt.** Bij elk punt schuift de lucht
+een stukje op: na 10 punten is het gouden middag, na 20 gaat de zon onder
+achter het stadje, na 30 is het nacht met sterren, een maan en verlichte
+ramen, na 40 ochtendrood en na 50 weer dag. 's Nachts krijgt de raaf een
+randje maanlicht, anders zie je hem niet. Een goede beurt voelt zo als een
+reis, en je ziet meteen hoe ver iemand kwam.
+
+Het rood van de trampoline komt terug als accent: de sjaal van de raaf, de
+vaantjes op de torens en de randen van de panelen.
+
 ### Thema's
 
-Drie uiterlijken, om te wisselen met `display.theme` in `config.json` of
+Vier uiterlijken, om te wisselen met `display.theme` in `config.json` of
 eenmalig met `--theme`:
 
 | thema | wat je ziet |
 | --- | --- |
-| `ravenstein-dag` | standaard: de raaf boven het zonnige vestingstadje, gekleurde gevels, rode daken, wolken en vaantjes op de torens |
+| `arcade` | standaard: pixel art, de raaf met een rode sjaal langs de Maas, van ochtend tot nacht |
+| `ravenstein-dag` | de raaf boven het zonnige vestingstadje, gekleurde gevels, rode daken, wolken en vaantjes op de torens |
 | `ravenstein` | hetzelfde stadje in silhouet bij avondlicht, wat rustiger |
 | `klassiek` | het gele vogeltje met groene pijpen |
 
@@ -132,7 +163,10 @@ eenmalig met `--theme`:
 ./start.sh --theme ravenstein     # eenmalig de avondversie proberen
 ```
 
-In beide Ravenstein-thema's vlieg je over de Maas langs het echte stadje:
+In `arcade` staat het stadje subtiel in de verte, als silhouet aan de
+overkant, met een dijk met populieren erachter en af en toe een
+binnenvaartschip op de Maas. In de twee Ravenstein-thema's vlieg je er
+vlak langs:
 
 | in beeld | wat het is |
 | --- | --- |
@@ -309,13 +343,26 @@ van normaal naar hard in een of twee sprongen.
 
 | `sound.style` | wat je hoort |
 | --- | --- |
-| `trampoline` | standaard: een dommig "boing" met naveren |
+| `arcade` | standaard: chiptune, met een eigen geluid voor elke soort sprong en muziek tijdens het spelen (zie [Wat je ziet en hoort](#wat-je-ziet-en-hoort)) |
+| `trampoline` | een dommig "boing" met naveren |
 | `piep` | nette korte piepjes |
+
+| instelling | betekenis |
+| --- | --- |
+| `sound.music` | achtergrondmuziek tijdens het spelen (alleen bij `arcade`); in het beginscherm is het stil |
+| `sound.music_volume` | 0 tot 1, standaard 0.25: zachter dan de geluidjes, zodat je je sprongen blijft horen |
 
 ```bash
 ./start.sh --sound piep     # eenmalig de rustige variant
+./start.sh --no-music       # wel geluidjes, geen muziek
 ./start.sh --no-sound       # helemaal stil
+python3 -m jump.sound       # alle arcade-geluiden achter elkaar, en dan de muziek
 ```
+
+Het uitrekenen van de geluiden en de muziek kost op een Pi een paar seconden.
+Het resultaat komt in `~/.cache/flappy-raaf`, dus alleen de eerste start na
+een wijziging in `jump/sound.py` duurt even; de muziek wordt dan op de
+achtergrond gemaakt en valt in zodra hij klaar is.
 
 ### Moeilijkheid
 
@@ -328,7 +375,7 @@ van normaal naar hard in een of twee sprongen.
 | `game.gap_margin` | hoe dicht een gat bij de boven- of onderkant mag komen |
 | `game.pipe_spacing` | afstand tussen de torens |
 | `game.restart_delay_ms` | wachttijd na game over; wie doorspringt begint daarna vanzelf opnieuw |
-| `display.theme` | uiterlijk: `ravenstein-dag`, `ravenstein` of `klassiek` |
+| `display.theme` | uiterlijk: `arcade`, `ravenstein-dag`, `ravenstein` of `klassiek` |
 | `display.fullscreen` | `false` om in een venster te spelen |
 
 De standaard is getest met gesimuleerde spelers op de mini-trampoline, 40
@@ -372,9 +419,11 @@ naar `DISPLAY=:0`.
 | `config.json` | alle instellingen, met uitleg |
 | `jump/sensors.py` | de afstandssensor en de gesimuleerde springer |
 | `jump/bounce.py` | van afstanden naar landingen, afzetten, sprongen en stilstaan |
-| `jump/flappy.py` | het spel zelf |
-| `jump/theme.py` | de drie uiterlijken |
-| `jump/sound.py` | de geluidjes, in code opgewekt |
+| `jump/flappy.py` | het spel zelf, met de effecten |
+| `jump/arcade.py` | het arcade-uiterlijk: pixel art en de tijd van de dag |
+| `jump/theme.py` | de andere drie uiterlijken |
+| `jump/pixelfont.py` | de blokletters |
+| `jump/sound.py` | de geluidjes en de muziek, in code opgewekt |
 | `volume.sh` | zet alle geluidsregelaars open en bewaart de stand |
 | `tests.py` | tests voor meten, besturing en speelbaarheid |
 
@@ -401,6 +450,8 @@ draait zonder Pi en zonder sensor.
 | raaf dwaalt af terwijl je gewoon doorspringt | `control.steady_pct` omhoog (bijvoorbeeld 25) |
 | raaf reageert pas bij flink harder springen | `control.steady_pct` omlaag (bijvoorbeeld 15) |
 | geen geluid na een reboot | `bash volume.sh`. De service doet dit voortaan zelf bij elke start |
+| muziek te hard of te zacht | `sound.music_volume`; of `sound.music` op `false` |
+| menu hapert de eerste seconden na een update | de muziek wordt dan eenmalig uitgerekend; daarna staat hij in `~/.cache/flappy-raaf` |
 | spel schokt | `display.fps` naar 30 |
 
 Op de Pi installeert `setup.sh` pygame bewust uit apt in plaats van uit pip,
