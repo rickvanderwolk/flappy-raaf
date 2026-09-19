@@ -404,9 +404,12 @@ class GameTestBase(unittest.TestCase):
         pygame.display.set_mode((32, 32))
 
     def setUp(self):
-        patcher = mock.patch.object(flappy, "save_highscore", lambda best: None)
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        self.saved = []
+        for name, fake in (("save_highscore", lambda *scores: self.saved.append(scores)),
+                           ("load_highscore", lambda: (0, None, 0))):
+            patcher = mock.patch.object(flappy, name, fake)
+            patcher.start()
+            self.addCleanup(patcher.stop)
 
     def game(self, seed=3, **control):
         from jump.bounce import make_tracker
@@ -1116,6 +1119,35 @@ class FeedbackTest(GameTestBase):
         self.assertEqual(spel.sounds.played[-1], "record")
         self.assertTrue(spel.new_record)
 
+    def test_beste_van_vandaag(self):
+        """Het record van ooit is voor de meesten onhaalbaar; de beste van
+        vandaag niet. Die krijgt ook een fanfare."""
+        spel, sim = self.warm()
+        spel.best, spel.day, spel.best_today, spel.score = 20, flappy.today(), 2, 5
+        spel.die()
+        self.assertTrue(spel.new_today)
+        self.assertFalse(spel.new_record)
+        self.assertEqual(spel.sounds.played[-1], "record")
+        self.assertEqual((spel.best, spel.best_today), (20, 5))
+        self.assertEqual(self.saved[-1], (20, flappy.today(), 5))
+
+    def test_niet_beter_dan_vandaag(self):
+        spel, sim = self.warm()
+        spel.best, spel.day, spel.best_today, spel.score = 20, flappy.today(), 8, 5
+        spel.die()
+        self.assertFalse(spel.new_today or spel.new_record)
+        self.assertEqual(spel.sounds.played[-1], "gameover")
+        self.assertEqual(self.saved, [])
+
+    def test_een_nieuwe_dag_begint_bij_nul(self):
+        """Het spel draait dagen achter elkaar door op de Pi."""
+        spel, sim = self.warm()
+        spel.best, spel.day, spel.best_today, spel.score = 20, "2000-01-01", 9, 3
+        spel.die()
+        self.assertEqual(spel.day, flappy.today())
+        self.assertTrue(spel.new_today)
+        self.assertEqual(spel.best_today, 3)
+
     def test_op_het_nippertje(self):
         spel, sim = self.warm()
         pipe = flappy.Pipe(0, 360, 260)
@@ -1136,6 +1168,29 @@ class FeedbackTest(GameTestBase):
         spel.die()
         spel.on_score(flappy.Pipe(0, 360, 260))
         self.assertEqual([random.random() for _ in range(3)], verwacht)
+
+
+@unittest.skipUnless(flappy, "pygame niet geinstalleerd")
+class HighscoreTest(unittest.TestCase):
+    def test_bewaren_en_teruglezen(self):
+        import os
+        import tempfile
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "highscore.json")
+            with mock.patch.object(flappy, "HIGHSCORE_FILE", path):
+                self.assertEqual(flappy.load_highscore(), (0, None, 0))
+                flappy.save_highscore(12, "2026-09-19", 4)
+                self.assertEqual(flappy.load_highscore(), (12, "2026-09-19", 4))
+
+    def test_oud_bestand_zonder_dag(self):
+        import os
+        import tempfile
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "highscore.json")
+            with open(path, "w") as handle:
+                handle.write('{"best": 7}')
+            with mock.patch.object(flappy, "HIGHSCORE_FILE", path):
+                self.assertEqual(flappy.load_highscore(), (7, None, 0))
 
 
 class PixelFontTest(unittest.TestCase):

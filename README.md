@@ -152,6 +152,7 @@ geluidsbestanden.
 | op het nippertje | een zucht van opluchting en "OEF!" |
 | geraakt | "bonk", "oh-oh" en een treurig trombonetje. Het beeld wiebelt even, een paar veertjes dwarrelen, en de raaf stuitert op de kade en blijft duizelig zitten, met sterretjes rond zijn kop. "OEPS!" zegt hij (of AU!, OEI!), en dan GAME OVER |
 | nieuw record | "bonk" en dan een fanfare, en NIEUW RECORD! deint, in goud en rood om en om |
+| beste van vandaag | ook de fanfare, en BESTE VAN VANDAAG!. Het record van ooit is voor de meeste bezoekers onhaalbaar, dit niet. Om middernacht begint de dag weer bij nul |
 
 De raaf knippert af en toe met zijn ogen, ook tijdens het spelen.
 

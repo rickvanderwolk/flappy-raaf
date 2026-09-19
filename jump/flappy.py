@@ -162,18 +162,26 @@ def y_to_level(y):
     return (FLOOR_Y - y) / float(FLOOR_Y - TOP_Y)
 
 
+def today():
+    """De datum van vandaag, voor de beste score van de dag."""
+    return time.strftime("%Y-%m-%d")
+
+
 def load_highscore():
+    """(beste ooit, dag, beste van die dag). Een oud bestand zonder dag kan ook."""
     try:
         with open(HIGHSCORE_FILE, "r", encoding="utf-8") as handle:
-            return int(json.load(handle).get("best", 0))
+            data = json.load(handle)
+        day = data.get("today") or {}
+        return int(data.get("best", 0)), day.get("date"), int(day.get("best", 0))
     except Exception:
-        return 0
+        return 0, None, 0
 
 
-def save_highscore(best):
+def save_highscore(best, day, best_today):
     try:
         with open(HIGHSCORE_FILE, "w", encoding="utf-8") as handle:
-            json.dump({"best": int(best)}, handle)
+            json.dump({"best": int(best), "today": {"date": day, "best": int(best_today)}}, handle)
     except Exception:
         pass
 
@@ -265,7 +273,10 @@ class FlappyGame:
         self.running = True
         self.state = "menu"
         self.score = 0
-        self.best = load_highscore()
+        # de beste ooit, en de beste van vandaag: die laatste is voor de meeste
+        # bezoekers haalbaar, en dat houdt het spannend
+        self.best, self.day, self.best_today = load_highscore()
+        self.new_today = False
         self.toast = ""
         self.toast_until = 0.0
         self.scroll = 0.0
@@ -406,7 +417,7 @@ class FlappyGame:
         """Een nieuwe beurt, meteen spelen. De eerste toren is nog ver weg: in
         die tijd telt het spel af."""
         self.score = 0
-        self.new_record = False
+        self.new_record = self.new_today = False
         self.run_best_height = 0.0
         # Na game over ligt de raaf op de grond; daar zou hij meteen weer dood zijn
         self.bird_y = min(self.bird_y, FLOOR_Y)
@@ -713,10 +724,12 @@ class FlappyGame:
         self.count_start = None
         self.floaters = []
         self.shake_until = self.dead_at + SHAKE_S
+        self.new_day()
         self.new_record = self.score > self.best
+        self.new_today = not self.new_record and self.score > max(0, self.best_today)
         self.ouch = FX.choice(OUCH)
         self.sounds.music_off()
-        self.sounds.play("record" if self.new_record else "gameover")
+        self.sounds.play("record" if self.new_record or self.new_today else "gameover")
         # een paar veertjes die rustig naar beneden dwarrelen
         colors = [(52, 50, 80), (92, 90, 140)]
         for _ in range(6):
@@ -727,9 +740,16 @@ class FlappyGame:
                 gravity=260.0, sway=FX.uniform(50, 90)))
         if self.bird_y >= GROUND_Y - 1:
             self.dust(BIRD_X, GROUND_Y + BIRD_R)
-        if self.new_record:
-            self.best = self.score
-            save_highscore(self.best)
+        if self.new_record or self.new_today:
+            self.best = max(self.best, self.score)
+            self.best_today = self.score
+            save_highscore(self.best, self.day, self.best_today)
+
+    def new_day(self):
+        """Is het een nieuwe dag, dan begint de beste van vandaag weer bij nul.
+        Het spel draait op de Pi dagen achter elkaar door."""
+        if self.day != today():
+            self.day, self.best_today = today(), 0
 
     def dust(self, x, y):
         for _ in range(10):
@@ -1203,7 +1223,9 @@ class FlappyGame:
         self.say(screen, prompt, (WIDTH // 2, rect.top + 64 + self.bob(now)), 5, self.theme.gold)
         self.say(screen, "hoger springen = stijgen", (WIDTH // 2, rect.top + 130), 4, self.theme.text_dim)
         self.say(screen, "lager springen = zakken", (WIDTH // 2, rect.top + 170), 4, self.theme.text_dim)
-        self.say(screen, "beste score: %d" % self.best, (WIDTH // 2, rect.top + 236), 4)
+        self.new_day()
+        self.say(screen, "beste vandaag: %d   ooit: %d" % (self.best_today, self.best),
+                 (WIDTH // 2, rect.top + 236), 4)
         how = ("simulatie: spatie = springen, pijltjes = hoger / lager" if self.simulated
                else "D = meter   F = volledig scherm   Esc = stoppen")
         self.say(screen, how, (WIDTH // 2, HEIGHT - 28), 2, self.theme.text_faint)
@@ -1241,12 +1263,15 @@ class FlappyGame:
             color = self.theme.gold if now % 0.5 < 0.25 else self.theme.accent
             self.say(screen, "nieuw record!", (WIDTH // 2, rect.top + 300 + self.bob(now, 6.0)), 5,
                      color, shadow=self.theme.ink)
+        elif self.new_today:
+            self.say(screen, "beste van vandaag!", (WIDTH // 2, rect.top + 300 + self.bob(now, 6.0)), 5,
+                     self.theme.gold, shadow=self.theme.accent)
         else:
-            self.say(screen, "beste score: %d" % self.best, (WIDTH // 2, rect.top + 300), 4,
-                     self.theme.text_dim)
+            self.say(screen, "beste vandaag: %d   ooit: %d" % (self.best_today, self.best),
+                     (WIDTH // 2, rect.top + 300), 4, self.theme.text_dim)
         if self.run_best_height:
             self.say(screen, "hoogste sprong: %d cm" % round(self.run_best_height),
-                     (WIDTH // 2, rect.top + 346), 3, self.theme.text_faint)
+                     (WIDTH // 2, rect.top + 352), 3, self.theme.text_faint)
         wait = self.restart_delay - (now - self.dead_at)
         if wait > 0:
             self.say(screen, "even uitrusten...", (WIDTH // 2, rect.top + 404), 4, self.theme.text_faint)
