@@ -404,9 +404,13 @@ class GameTestBase(unittest.TestCase):
         pygame.display.set_mode((32, 32))
 
     def setUp(self):
-        patcher = mock.patch.object(flappy, "save_highscore", lambda best: None)
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        self.saved, self.logged = [], []
+        for name, fake in (("save_highscore", lambda *scores: self.saved.append(scores)),
+                           ("load_highscore", lambda: (0, None, 0)),
+                           ("log_game", self.logged.append)):
+            patcher = mock.patch.object(flappy, name, fake)
+            patcher.start()
+            self.addCleanup(patcher.stop)
 
     def game(self, seed=3, **control):
         from jump.bounce import make_tracker
@@ -685,6 +689,36 @@ class GameControlTest(GameTestBase):
             self.assertGreater(al, 0.1 * totaal)
             self.assertLessEqual(al, totaal + 1.0)
 
+    def test_harde_afzet_geeft_een_voorschot(self):
+        """Wie duidelijk harder afzet, ziet de raaf al omhoog gaan bij het
+        loskomen, niet pas als hij landt, een hele vlucht later."""
+        spel, sim = self.warm()
+        sim.target_height = spel.reference * 2.5
+        vroeg = []
+
+        def kijk(s):
+            flight = s.tracker.in_flight()
+            # in het eerste tiende van de vlucht zegt de vluchttijd nog niets
+            if flight and s._takeoff and flight[0] == s._takeoff[0] and flight[1] < 0.1:
+                vroeg.append(s._takeoff[1] - s.base_y)
+        self.play(spel, sim, 4.0, watch=kijk)
+        self.assertGreater(max(vroeg), 20, "geen voorschot bij een harde afzet")
+        self.assertLessEqual(max(vroeg), flappy.EARLY_MAX_UP_PX + 0.5)
+
+    def test_gewone_sprongen_krijgen_geen_voorschot(self):
+        """Je sprong varieert uit zichzelf; daar mag de raaf niet van op en neer."""
+        spel, sim = self.warm()
+        voorschotten = []
+        early = spel.early_climb
+
+        def onthoud(takeoff):
+            voorschotten.append(early(takeoff))
+            return voorschotten[-1]
+        spel.early_climb = onthoud
+        self.play(spel, sim, 20.0)
+        self.assertGreater(len(voorschotten), 20)
+        self.assertLessEqual(sum(1 for v in voorschotten if v), 1)
+
     def test_reageert_binnen_een_sprong(self):
         """De klacht: hoger springen deed weinig, en pas een sprong later."""
         spel, (loskomen, landen, _), verloop = self.een_harde_sprong()
@@ -918,9 +952,30 @@ class ThemeTest(unittest.TestCase):
             theme.draw_ground(canvas, 100.0)
             theme.draw_obstacle(canvas, flappy.Pipe(400, 360, 280))
 
+    def test_de_hele_dag_rond(self):
+        """Van ochtend via de nacht weer naar ochtend: elke stand moet tekenen,
+        en 's nachts is het echt donker."""
+        import pygame
+        from jump.theme import get_theme
+        theme = get_theme("arcade")
+        background = theme.make_background()
+        canvas = pygame.Surface((flappy.WIDTH, flappy.HEIGHT))
+        for t in range(0, 55, 5):
+            theme.set_daytime(float(t))
+            theme.draw_sky(canvas, background, 100.0)
+            theme.draw_far(canvas, 100.0)
+            theme.draw_obstacle(canvas, flappy.Pipe(400, 360, 280))
+            theme.draw_ground(canvas, 100.0)
+        theme.set_daytime(30.0)
+        theme.draw_sky(canvas, background, 0.0)
+        self.assertLess(sum(canvas.get_at((640, 20))[:3]), 150)
+        self.assertIsNotNone(theme.bird_halo(), "'s nachts geen lichtrand om de raaf")
+        theme.set_daytime(0.0)
+        self.assertIsNone(theme.bird_halo())
+
     def test_onbekend_thema_valt_terug(self):
         from jump.theme import get_theme
-        self.assertEqual(get_theme("bestaat-niet").name, get_theme("ravenstein-dag").name)
+        self.assertEqual(get_theme("bestaat-niet").name, get_theme("arcade").name)
 
     def test_vleugelstanden_verschillen(self):
         from jump.theme import get_theme
@@ -935,16 +990,285 @@ class DrawTest(GameTestBase):
     """Elk scherm moet te tekenen zijn, ook met de meter aan."""
 
     def test_alle_schermen_tekenen(self):
+        for theme in ("arcade", "ravenstein-dag", "klassiek"):
+            with self.subTest(theme=theme):
+                spel, sim = self.game()
+                spel.theme = flappy.get_theme(theme)
+                spel.setup_display()
+                spel.show_debug = True
+                spel.draw()                      # menu
+                sim.toggle()
+                self.play(spel, sim, 3.0)
+                spel.draw()                      # meten
+                self.play(spel, sim, 10.0, pipes=True)
+                spel.draw()                      # spelen
+                spel.daytime = 31.0
+                spel.draw()                      # 's nachts
+                with mock.patch.object(flappy.time, "monotonic", lambda: spel.clock_now):
+                    spel.die()
+                    spel.draw()                  # de klap, met veren en schudden
+                self.play(spel, sim, 1.0)
+                with mock.patch.object(flappy.time, "monotonic", lambda: spel.clock_now):
+                    spel.draw()                  # game over
+
+
+class FakeSounds:
+    """Onthoudt wat er klinkt, in plaats van het af te spelen."""
+
+    def __init__(self):
+        self.played = []
+
+    def play(self, name):
+        self.played.append(name)
+
+    def warmup_note(self, index):
+        self.played.append("warmup%d" % index)
+
+    def music_on(self):
+        self.played.append("muziek aan")
+
+    def music_off(self, fade_ms=250):
+        self.played.append("muziek uit")
+
+    def tick(self):
+        pass
+
+
+@unittest.skipUnless(flappy, "pygame niet geinstalleerd")
+class FeedbackTest(GameTestBase):
+    """Wat je hoort en ziet terwijl je springt."""
+
+    def game(self, **control):
+        spel, sim = super().game(**control)
+        spel.sounds = FakeSounds()
+        return spel, sim
+
+    def test_van_muntje_tot_go(self):
+        """Opstappen: een muntje, bij elke gemeten sprong een toon hoger, dan
+        een akkoordje en 3, 2, 1, GO!"""
         spel, sim = self.game()
-        spel.show_debug = True
-        spel.draw()                      # menu
+        sim.target_height = 11.0
+        self.play(spel, sim, 2.0)
         sim.toggle()
-        self.play(spel, sim, 3.0)
-        spel.draw()                      # meten
-        self.play(spel, sim, 10.0, pipes=True)
-        spel.draw()                      # spelen
+        self.play_until(spel, sim, lambda s, _: s.state == "playing", limit=15.0)
+        self.play(spel, sim, 4.0)
+        played = spel.sounds.played
+        self.assertEqual(played[0], "coin")
+        self.assertIn("muziek aan", played)
+        noten = [p for p in played if p.startswith("warmup")]
+        self.assertEqual(noten, ["warmup%d" % i for i in range(len(noten))])
+        na_meten = played[played.index("ready"):]
+        self.assertEqual([p for p in na_meten if p in ("count", "go")], ["count"] * 3 + ["go"])
+
+    def test_elke_spronghoogte_klinkt_anders(self):
+        spel, sim = self.warm()
+        spel.sounds.played.clear()
+        sim.target_height = spel.reference
+        self.play(spel, sim, 2.0)
+        self.assertIn("jump", spel.sounds.played)
+        spel.sounds.played.clear()
+        sim.target_height = spel.reference * 1.4
+        self.play(spel, sim, 2.0)
+        self.assertIn("jump_high", spel.sounds.played)
+        spel.sounds.played.clear()
+        sim.target_height = spel.reference * 0.6
+        self.play(spel, sim, 2.0)
+        self.assertIn("jump_low", spel.sounds.played)
+
+    def test_juichen_al_bij_het_loskomen(self):
+        """Bij een duidelijk hardere afzet komt het feestje (fluitje, sterretjes,
+        juichkreet) als je de lucht in gaat, en bij het landen niet nog een keer."""
+        spel, sim = self.warm()
+        gehoord, afzetten = [], []
+        spel.sounds.play = lambda name: gehoord.append((spel.clock_now, name))
+        on_takeoff = spel.on_takeoff
+
+        def bij_loskomen(takeoff):
+            on_takeoff(takeoff)
+            afzetten.append((spel.clock_now, spel._takeoff[2] if spel._takeoff else 0.0))
+        spel.on_takeoff = bij_loskomen
+        kreten = []
+        sim.target_height = spel.reference * 2.5
+        self.play(spel, sim, 4.0, watch=lambda s: kreten.extend(f[3] for f in s.floaters))
+        met_voorschot = [t for t, early in afzetten if early > 0]
+        self.assertTrue(met_voorschot, "geen enkel voorschot")
+        for t in met_voorschot:
+            # het feestje klonk bij het loskomen...
+            self.assertIn((t, "jump_super"), gehoord)
+            # ...en niet nog eens tot de volgende afzet
+            volgende = min([u for u, _ in afzetten if u > t] or [spel.clock_now])
+            dubbel = [n for u, n in gehoord if t < u < volgende and n in ("jump_super", "jump_high")]
+            self.assertEqual(dubbel, [])
+        # een juichkreet, maar niet bij elke sprong
+        kreten = sorted(set(kreten))
+        self.assertTrue(kreten)
+        for a, b in zip(kreten, kreten[1:]):
+            self.assertGreaterEqual(b - a, flappy.CHEER_EVERY_S - 1e-6)
+
+    def test_geraakt_is_bonk_en_muziek_uit(self):
+        spel, sim = self.warm()
+        spel.best = 99
         spel.die()
-        spel.draw()                      # game over
+        self.assertEqual(spel.sounds.played[-2:], ["muziek uit", "gameover"])
+        self.assertFalse(spel.new_record)
+        self.assertTrue(spel.particles, "geen veren")
+
+    def test_nieuw_record_krijgt_een_fanfare(self):
+        spel, sim = self.warm()
+        spel.best, spel.score = 3, 4
+        spel.die()
+        self.assertEqual(spel.sounds.played[-1], "record")
+        self.assertTrue(spel.new_record)
+
+    def test_beste_van_vandaag(self):
+        """Het record van ooit is voor de meesten onhaalbaar; de beste van
+        vandaag niet. Die krijgt ook een fanfare."""
+        spel, sim = self.warm()
+        spel.best, spel.day, spel.best_today, spel.score = 20, flappy.today(), 2, 5
+        spel.die()
+        self.assertTrue(spel.new_today)
+        self.assertFalse(spel.new_record)
+        self.assertEqual(spel.sounds.played[-1], "record")
+        self.assertEqual((spel.best, spel.best_today), (20, 5))
+        self.assertEqual(self.saved[-1], (20, flappy.today(), 5))
+
+    def test_elk_potje_in_het_logboek(self):
+        spel, sim = self.warm()
+        self.play(spel, sim, 3.0)
+        spel.score = 4
+        spel.die()
+        self.assertEqual(len(self.logged), 1)
+        entry = self.logged[0]
+        self.assertEqual(entry["score"], 4)
+        self.assertGreater(entry["jumps"], 3)
+        self.assertGreater(entry["seconds"], 2.0)
+        self.assertAlmostEqual(entry["normal_cm"], spel.reference, delta=0.1)
+        self.assertEqual(entry["sensor"], "simulatie")
+        import json
+        json.dumps(entry)                  # moet als regel in het bestand passen
+
+    def test_niet_beter_dan_vandaag(self):
+        spel, sim = self.warm()
+        spel.best, spel.day, spel.best_today, spel.score = 20, flappy.today(), 8, 5
+        spel.die()
+        self.assertFalse(spel.new_today or spel.new_record)
+        self.assertEqual(spel.sounds.played[-1], "gameover")
+        self.assertEqual(self.saved, [])
+
+    def test_een_nieuwe_dag_begint_bij_nul(self):
+        """Het spel draait dagen achter elkaar door op de Pi."""
+        spel, sim = self.warm()
+        spel.best, spel.day, spel.best_today, spel.score = 20, "2000-01-01", 9, 3
+        spel.die()
+        self.assertEqual(spel.day, flappy.today())
+        self.assertTrue(spel.new_today)
+        self.assertEqual(spel.best_today, 3)
+
+    def test_op_het_nippertje(self):
+        spel, sim = self.warm()
+        pipe = flappy.Pipe(0, 360, 260)
+        pipe.closest = 5
+        spel.on_score(pipe)
+        self.assertIn("phew", spel.sounds.played)
+        self.assertEqual(spel.floaters[-1][0], "OEF!")
+
+    def test_effecten_veranderen_het_spel_niet(self):
+        """Veren en sterretjes hebben een eigen toeval: anders krijg je andere
+        torens zodra er iets rondvliegt."""
+        import random
+        random.seed(5)
+        verwacht = [random.random() for _ in range(3)]
+        random.seed(5)
+        spel, sim = self.warm()
+        random.seed(5)
+        spel.die()
+        spel.on_score(flappy.Pipe(0, 360, 260))
+        self.assertEqual([random.random() for _ in range(3)], verwacht)
+
+
+@unittest.skipUnless(flappy, "pygame niet geinstalleerd")
+class HighscoreTest(unittest.TestCase):
+    def test_bewaren_en_teruglezen(self):
+        import os
+        import tempfile
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "highscore.json")
+            with mock.patch.object(flappy, "HIGHSCORE_FILE", path):
+                self.assertEqual(flappy.load_highscore(), (0, None, 0))
+                flappy.save_highscore(12, "2026-09-19", 4)
+                self.assertEqual(flappy.load_highscore(), (12, "2026-09-19", 4))
+
+    def test_oud_bestand_zonder_dag(self):
+        import os
+        import tempfile
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "highscore.json")
+            with open(path, "w") as handle:
+                handle.write('{"best": 7}')
+            with mock.patch.object(flappy, "HIGHSCORE_FILE", path):
+                self.assertEqual(flappy.load_highscore(), (7, None, 0))
+
+
+class PixelFontTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import os
+        os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
+        import pygame
+        pygame.init()
+        pygame.display.set_mode((32, 32))
+
+    def test_alle_letters_zijn_even_hoog(self):
+        from jump.pixelfont import GLYPHS, GLYPH_H
+        for ch, rows in GLYPHS.items():
+            self.assertEqual(len(rows), GLYPH_H, ch)
+            self.assertEqual(len(set(len(r) for r in rows)), 1, "rij van %r niet even breed" % ch)
+
+    def test_alles_wat_het_spel_zegt_is_te_tekenen(self):
+        """Kleine letters en accenten worden gewone hoofdletters; niets valt terug
+        op een vraagteken."""
+        from jump import pixelfont
+        for text in ("jouw normale sprong: 12 cm", "SPRING om opnieuw te spelen",
+                     "hoger springen = stijgen", "fps: 60   sprongen/min: 94", "café 3/4 (±)"):
+            cleaned = pixelfont._clean(text).replace("±", "")
+            for ch in cleaned:
+                self.assertIn(ch, pixelfont.GLYPHS, "%r in %r" % (ch, text))
+        label = pixelfont.render("OEF!", 4, (255, 255, 255), shadow=(200, 0, 0))
+        self.assertEqual(label.get_height(), (7 + 2 + 1) * 4)
+
+
+class SoundTest(unittest.TestCase):
+    """Zonder geluidskaart: alleen of alles gemaakt kan worden."""
+
+    def test_alles_wat_het_spel_afspeelt_bestaat(self):
+        import re
+        from jump import sound
+        with open(flappy.__file__ if flappy else "jump/flappy.py", encoding="utf-8") as handle:
+            code = handle.read()
+        names = set(re.findall(r'sounds\.play\("(\w+)"\)', code))
+        names |= set(re.findall(r'"(record)" if', code)) | {"gameover"}
+        arcade = sound._arcade()
+        self.assertFalse(names - set(arcade), "ontbreekt in de arcade-set")
+        # wat een oudere set niet heeft, valt terug of blijft stil, maar
+        # springen, punten en game over moeten altijd klinken
+        for style in sound.STYLES.values():
+            self.assertTrue({"jump", "gameover", "score"} <= set(style()))
+        for index in range(len(sound.WARMUP_SCALE)):
+            self.assertIn("warmup%d" % index, arcade)
+
+    def test_geluiden_blijven_binnen_bereik(self):
+        from jump import sound
+        for name, samples in sound._arcade().items():
+            self.assertTrue(samples, name)
+            self.assertLessEqual(max(abs(v) for v in samples), 1.0, name)
+
+    def test_muziek_is_een_hele_loop(self):
+        from jump import sound
+        music = sound.build_music()
+        eighth = int(sound.RATE * 60.0 / sound.BPM / 2.0)
+        self.assertEqual(len(music), eighth * 8 * len(sound.PROGRESSION))
+        self.assertEqual(sum(length for _, length in sound.MELODY), 8 * len(sound.PROGRESSION))
+        self.assertLessEqual(max(abs(v) for v in music), 0.91)
 
 
 class ConfigTest(unittest.TestCase):

@@ -101,8 +101,21 @@ op een paar procent, op onze mini-trampoline niet: daar ging het doek bij
 normaal springen 13 à 16 cm diep en bij hard springen 16 à 17 cm. De extra
 hoogte kwam uit de benen, niet uit het doek. Vier gelijke sprongen van 9 cm
 werden voorspeld als 12, 13, 16 en 15 cm, en de raaf schoot mee op en neer.
-Wat misschien wel kan: de snelheid waarmee het doek je lanceert. Die laat de
-monitor zien (zie [Eerste test](#eerste-test)), het spel gebruikt hem nog niet.
+Wat wel kan: de snelheid waarmee het doek je lanceert.
+
+**Het voorschot.** Omdat de hoogte pas bij het landen vaststaat, ging de raaf
+bij een harde sprong pas ~350 ms na je afzet omhoog, als jij alweer
+neerkwam. Nu kijkt het spel al bij het loskomen naar je afzetsnelheid. Die
+zit er op de mini-trampoline meestal 30% naast: te grof om op te sturen,
+maar genoeg om een duidelijk hogere sprong te herkennen. Vanaf 1,3 keer je
+normale afzetsnelheid gaat de raaf meteen een stuk omhoog, met het fluitje,
+de sterretjes en de juichkreet; bij het landen wordt het precies. In een meting van 42
+sprongen gebeurde dat bij 7 van de 12 hoge sprongen, en bij geen van de 16
+gewone. In de simulatie is de raaf bij een duidelijk hoge sprong nu 50 ms na
+het loskomen 20 px hoger, tegen 410 ms eerst.
+
+Alleen omhoog: een voorschot omlaag gaf af en toe een dip bij een verkeerd
+gemeten afzet, en een lage sprong landt toch al snel.
 
 ### Waarom niet meer op ritme
 
@@ -117,14 +130,52 @@ sprong, niet hoe snel je springt. Op een trampoline is sneller springen ook
 bijna altijd lager springen, want je ritme is vooral je tijd in de lucht. De
 piezo-versie staat nog in de git-geschiedenis.
 
+### Wat je ziet en hoort
+
+Het spel ziet eruit als een oude arcadekast, maar dan lief en grappig: pixel
+art, blokletters met een rode schaduw en chiptune. De raaf heeft karakter,
+er zijn geen flitsen of harde klappen, en doodgaan is vooral om te lachen,
+zodat het voor alle leeftijden leuk is. Alles wordt in code gemaakt, er zijn geen plaatjes of
+geluidsbestanden.
+
+| moment | wat er gebeurt |
+| --- | --- |
+| niemand speelt | de raaf zwaait af en toe en zegt HOI!, SPRING MAAR! of KOM JE? |
+| iemand stapt op | een vrolijk "tu-de-ding", en de muziek begint |
+| je sprong meten | elke sprong een toon hoger en een hartje erbij, tot een akkoordje |
+| start | 3, 2, 1, GO! (de eerste toren is dan nog ver weg) |
+| gewoon springen | een zacht "boing", en de raaf veert mee: eerst plat, dan lang |
+| hoger springen | een fluitje omhoog |
+| lager springen | een fluitje omlaag |
+| veel hoger | een lang fluitje, sterretjes en een juichkreet: HOGER!, WOEHOE!, HOPPA!. Al bij het loskomen als het spel aan je afzet ziet dat hij duidelijk harder is, anders bij het landen (vanaf 1,6 keer je normale sprong) |
+| door een gat | het muntje uit de speelhal en de raaf kijkt blij; elke tien punten een loopje en een compliment |
+| op het nippertje | een zucht van opluchting en "OEF!" |
+| geraakt | "bonk", "oh-oh" en een treurig trombonetje. Het beeld wiebelt even, een paar veertjes dwarrelen, en de raaf stuitert op de kade en blijft duizelig zitten, met sterretjes rond zijn kop. "OEPS!" zegt hij (of AU!, OEI!), en dan GAME OVER |
+| nieuw record | "bonk" en dan een fanfare, en NIEUW RECORD! deint, in goud en rood om en om |
+| beste van vandaag | ook de fanfare, en BESTE VAN VANDAAG!. Het record van ooit is voor de meeste bezoekers onhaalbaar, dit niet. Om middernacht begint de dag weer bij nul |
+
+De raaf knippert af en toe met zijn ogen, ook tijdens het spelen.
+
+**Hoe verder je komt, hoe later het wordt.** Bij elk punt schuift de lucht
+een stukje op: na 10 punten is het gouden middag, na 20 gaat de zon onder
+achter het stadje, na 30 is het nacht met sterren, een maan en verlichte
+ramen, na 40 ochtendrood en na 50 weer dag. 's Nachts krijgt de raaf een
+randje maanlicht, anders zie je hem niet. Een goede beurt voelt zo als een
+reis, en je ziet meteen hoe ver iemand kwam.
+
+Het rood van de trampoline komt terug: de sjaal van de raaf, de vaantjes op
+de torens, de randen van de panelen, de schaduw onder de grote teksten en de
+hartjes.
+
 ### Thema's
 
-Drie uiterlijken, om te wisselen met `display.theme` in `config.json` of
+Vier uiterlijken, om te wisselen met `display.theme` in `config.json` of
 eenmalig met `--theme`:
 
 | thema | wat je ziet |
 | --- | --- |
-| `ravenstein-dag` | standaard: de raaf boven het zonnige vestingstadje, gekleurde gevels, rode daken, wolken en vaantjes op de torens |
+| `arcade` | standaard: lieve pixel art, de raaf met een rode sjaal langs de Maas, van ochtend tot nacht |
+| `ravenstein-dag` | de raaf boven het zonnige vestingstadje, gekleurde gevels, rode daken, wolken en vaantjes op de torens |
 | `ravenstein` | hetzelfde stadje in silhouet bij avondlicht, wat rustiger |
 | `klassiek` | het gele vogeltje met groene pijpen |
 
@@ -132,7 +183,10 @@ eenmalig met `--theme`:
 ./start.sh --theme ravenstein     # eenmalig de avondversie proberen
 ```
 
-In beide Ravenstein-thema's vlieg je over de Maas langs het echte stadje:
+In `arcade` staat het stadje subtiel in de verte, als silhouet aan de
+overkant, met een dijk met populieren erachter en af en toe een
+binnenvaartschip op de Maas. In de twee Ravenstein-thema's vlieg je er
+vlak langs:
 
 | in beeld | wat het is |
 | --- | --- |
@@ -229,9 +283,10 @@ en per sprong verschijnt een regel:
 
 Achteraan staat hoe snel het doek vlak voor het loskomen omhoog kwam, en welke
 hoogte dat voorspelt (`afzet 203 cm/s -> 21 cm`). Met die snelheid ga je de
-lucht in, dus als die voorspelling klopt, kan de raaf al bij het loskomen
-reageren in plaats van pas als je langer in de lucht hangt dan normaal. Het
-spel gebruikt hem nog niet: eerst meten of hij op jouw trampoline klopt.
+lucht in; het spel gebruikt hem voor [het voorschot](#het-trucje) bij een
+duidelijk hogere sprong. Zit de voorspelling op jouw trampoline er veel
+verder naast dan 30%, dan kan de raaf af en toe even omhoog en weer terug
+gaan; zeg het dan, dan stellen we de grens bij.
 
 Stop je met Ctrl-C, dan krijg je een samenvatting: hoe hoog je meestal sprong
 en hoeveel de voorspelling uit de afzetsnelheid ernaast zat.
@@ -309,13 +364,26 @@ van normaal naar hard in een of twee sprongen.
 
 | `sound.style` | wat je hoort |
 | --- | --- |
-| `trampoline` | standaard: een dommig "boing" met naveren |
+| `arcade` | standaard: chiptune, met zachte fluitjes voor elke soort sprong, muntjes, piepjes bij het aftellen en een huppelend deuntje tijdens het spelen (zie [Wat je ziet en hoort](#wat-je-ziet-en-hoort)) |
+| `trampoline` | een dommig "boing" met naveren |
 | `piep` | nette korte piepjes |
+
+| instelling | betekenis |
+| --- | --- |
+| `sound.music` | achtergrondmuziek tijdens het spelen (alleen bij `arcade`); in het beginscherm is het stil |
+| `sound.music_volume` | 0 tot 1, standaard 0.2: zachter dan de geluidjes, zodat je je sprongen blijft horen |
 
 ```bash
 ./start.sh --sound piep     # eenmalig de rustige variant
+./start.sh --no-music       # wel geluidjes, geen muziek
 ./start.sh --no-sound       # helemaal stil
+python3 -m jump.sound       # alle arcade-geluiden achter elkaar, en dan de muziek
 ```
+
+Het uitrekenen van de geluiden en de muziek kost op een Pi een paar seconden.
+Het resultaat komt in `~/.cache/flappy-raaf`, dus alleen de eerste start na
+een wijziging in `jump/sound.py` duurt even; de muziek wordt dan op de
+achtergrond gemaakt en valt in zodra hij klaar is.
 
 ### Moeilijkheid
 
@@ -328,7 +396,7 @@ van normaal naar hard in een of twee sprongen.
 | `game.gap_margin` | hoe dicht een gat bij de boven- of onderkant mag komen |
 | `game.pipe_spacing` | afstand tussen de torens |
 | `game.restart_delay_ms` | wachttijd na game over; wie doorspringt begint daarna vanzelf opnieuw |
-| `display.theme` | uiterlijk: `ravenstein-dag`, `ravenstein` of `klassiek` |
+| `display.theme` | uiterlijk: `arcade`, `ravenstein-dag`, `ravenstein` of `klassiek` |
 | `display.fullscreen` | `false` om in een venster te spelen |
 
 De standaard is getest met gesimuleerde spelers op de mini-trampoline, 40
@@ -372,11 +440,15 @@ naar `DISPLAY=:0`.
 | `config.json` | alle instellingen, met uitleg |
 | `jump/sensors.py` | de afstandssensor en de gesimuleerde springer |
 | `jump/bounce.py` | van afstanden naar landingen, afzetten, sprongen en stilstaan |
-| `jump/flappy.py` | het spel zelf |
-| `jump/theme.py` | de drie uiterlijken |
-| `jump/sound.py` | de geluidjes, in code opgewekt |
+| `jump/flappy.py` | het spel zelf, met de effecten |
+| `jump/arcade.py` | het arcade-uiterlijk: pixel art en de tijd van de dag |
+| `jump/theme.py` | de andere drie uiterlijken |
+| `jump/pixelfont.py` | de blokletters |
+| `jump/sound.py` | de geluidjes en de muziek, in code opgewekt |
 | `volume.sh` | zet alle geluidsregelaars open en bewaart de stand |
 | `tests.py` | tests voor meten, besturing en speelbaarheid |
+| `highscore.json` | de beste score ooit en die van vandaag (niet in git) |
+| `games.jsonl` | logboek: elk potje een regel met tijd, score, duur, sprongen, je normale en hoogste sprong en hoe vaak het voorschot aansloeg (niet in git) |
 
 Het meten en de besturing zitten los van de hardware, dus `python3 tests.py`
 draait zonder Pi en zonder sensor.
@@ -401,7 +473,10 @@ draait zonder Pi en zonder sensor.
 | raaf dwaalt af terwijl je gewoon doorspringt | `control.steady_pct` omhoog (bijvoorbeeld 25) |
 | raaf reageert pas bij flink harder springen | `control.steady_pct` omlaag (bijvoorbeeld 15) |
 | geen geluid na een reboot | `bash volume.sh`. De service doet dit voortaan zelf bij elke start |
+| muziek te hard of te zacht | `sound.music_volume`; of `sound.music` op `false` |
+| menu hapert de eerste seconden na een update | de muziek wordt dan eenmalig uitgerekend; daarna staat hij in `~/.cache/flappy-raaf` |
 | spel schokt | `display.fps` naar 30 |
+| raaf voelt traag, ook al klopt alles | zet de tv in **spelmodus** (game mode): zonder kan een tv 50 à 100 ms achterlopen, meer dan de hele sensor bij elkaar |
 
 Op de Pi installeert `setup.sh` pygame bewust uit apt in plaats van uit pip,
 en controleert daarna of `kmsdrm` echt opent. De pip-wheel levert zijn eigen

@@ -22,12 +22,13 @@ def parse_args(argv=None):
                         help="overschrijft input.backend uit de config")
     parser.add_argument("--windowed", action="store_true", help="niet fullscreen")
     parser.add_argument("--fullscreen", action="store_true", help="forceer fullscreen")
-    parser.add_argument("--theme", choices=["ravenstein-dag", "ravenstein", "klassiek"],
+    parser.add_argument("--theme", choices=["arcade", "ravenstein-dag", "ravenstein", "klassiek"],
                         help="uiterlijk; overschrijft display.theme uit de config")
     parser.add_argument("--debug", action="store_true", help="start met de debug overlay aan")
     parser.add_argument("--no-sound", action="store_true", help="geluid uit")
-    parser.add_argument("--sound", choices=["trampoline", "piep"],
+    parser.add_argument("--sound", choices=["arcade", "trampoline", "piep"],
                         help="welke geluidjes; overschrijft sound.style")
+    parser.add_argument("--no-music", action="store_true", help="geen achtergrondmuziek")
     parser.add_argument("--fps", type=int, default=None, help="framerate (standaard 60)")
     return parser.parse_args(argv)
 
@@ -50,6 +51,8 @@ def main(argv=None):
         config.set("sound.enabled", False, persist=False)
     if args.sound:
         config.set("sound.style", args.sound, persist=False)
+    if args.no_music:
+        config.set("sound.music", False, persist=False)
     if args.fps:
         config.set("display.fps", args.fps, persist=False)
 

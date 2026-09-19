@@ -5,9 +5,17 @@ jij valt. Hoe hoog je sprong was, vergeleken met je normale sprong, verschuift
 waar hij hangt: hoger springen is stijgen, lager springen is zakken. Wie stopt
 met springen, ziet hem rustig zakken en kan hem met een sprong weer opvangen.
 
-Alles wordt getekend met vormen, er zijn geen plaatjes of fonts nodig.
-De tekencode werkt op een vaste 1280x720 "logische" resolutie; pygame schaalt
-dat zelf naar het scherm (SCALED), dus het vult elk beeldscherm netjes.
+Alles wordt getekend met vormen, er zijn geen plaatjes of fonts nodig: de
+tekst staat in blokletters in pixelfont.py. De tekencode werkt op een vaste
+1280x720 "logische" resolutie; pygame schaalt dat zelf naar het scherm
+(SCALED), dus het vult elk beeldscherm netjes.
+
+Om het leuk te houden zit er van alles omheen: 3-2-1-GO bij de start, een
+eigen geluid voor een lage, gewone en hoge sprong, een aanmoediging bij een
+superprong, en "OEF!" als je er op het nippertje doorheen kwam. De raaf
+knippert met zijn ogen, kijkt blij bij een punt, en is na een botsing even
+duizelig. Lief en grappig, voor alle leeftijden: geen flitsen, geen harde
+klappen, en doodgaan is vooral om te lachen.
 """
 
 import json
@@ -20,15 +28,19 @@ from collections import deque
 
 import pygame
 
+from . import pixelfont
 from .bounce import G, Bounce, Flight, Takeoff, median
 from .layout import BIRD_R, BIRD_X, GROUND_H, HEIGHT, PIPE_W, WIDTH
-from .sound import Sounds
+from .sound import RATE, Sounds
 from .theme import get_theme
 
 WHITE = (255, 255, 255)
 
 HIGHSCORE_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                               "highscore.json")
+# Elk potje een regel: leuk om terug te zien, en handig om af te stellen (eindigen
+# de meeste potjes op 2 punten, dan is het te moeilijk) of iets raars te vinden
+GAMES_FILE = os.path.join(os.path.dirname(HIGHSCORE_FILE), "games.jsonl")
 
 # Waar de raaf hangt bij hoogte 0.0 en 1.0. Op 0.0 zweeft hij nog net boven de
 # grond: te zacht springen is laag vliegen, pas wie ophoudt zakt eronder en
@@ -67,6 +79,24 @@ LIFT_MAX = 2.0
 # Lager dan dit is geen sprong maar een wiebel
 MIN_HEIGHT_CM = 3.0
 
+# Een voorschot bij het loskomen. Hoe hoog je gaat weten we pas zeker als je
+# landt, een hele vlucht later: bij een harde sprong ging de raaf pas ~350 ms
+# na je afzet omhoog, als jij alweer neerkwam. Maar hoe snel het doek je
+# lanceert, zegt het al grof: op de mini-trampoline gemeten meestal 30%
+# ernaast. Te grof om op te sturen, wel genoeg om te zien of een sprong
+# duidelijk hoger wordt. Vanaf 1,3 keer je normale afzetsnelheid gaat de raaf
+# alvast omhoog, met de helft van wat de voorspelling zou opleveren; bij het
+# landen wordt het precies. In een meting van 42 sprongen gebeurde dat bij 7
+# van de 12 hoge sprongen, en bij geen van de 16 gewone.
+#
+# Alleen omhoog. Een voorschot omlaag ving in dezelfde meting ook de lage
+# sprongen, maar in de simulatie gaf een verkeerd gemeten afzet (0,3 keer
+# normaal bij een gewone sprong) om de paar tientallen sprongen een dip die
+# nergens op sloeg. En een lage sprong landt toch al snel.
+EARLY_UP = 1.3
+EARLY_SHARE = 0.5
+EARLY_MAX_UP_PX = 80.0
+
 # Klaar met meten als je laatste drie sprongen hooguit zoveel keer van elkaar
 # verschillen
 WARMUP_STEADY = 1.2
@@ -86,6 +116,46 @@ LEFT_MAT_S = 1.0
 # naar het beginscherm. Anders ziet de volgende bezoeker de score van de vorige.
 BACK_TO_MENU_S = 30.0
 
+# 3, 2, 1, GO!: zo lang staat elk getal in beeld. De eerste toren is dan nog
+# ver weg, dus het spel hoeft er niet voor stil te staan.
+COUNT_STEP_S = 0.65
+
+# Zoveel keer je normale sprong is een superprong: dat verdient een juichkreet.
+# Die komt al bij het loskomen als het voorschot een duidelijk hardere afzet
+# zag, want dan gaat de raaf ook al omhoog; anders bij het landen.
+SUPER_JUMP = 1.6
+CHEER_EVERY_S = 2.5
+CHEERS = ["HOGER!", "WOEHOE!", "HOPPA!", "JAAA!", "LEKKER!"]
+PRAISE = ["TOP!", "GAAF!", "KNAP!", "SUPER!", "WAUW!"]
+
+# Het toeval voor de effecten, los van dat van de torens: veren en sterretjes
+# mogen het spel niet veranderen.
+FX = random.Random()
+
+# Zo krap (px tussen raaf en toren) is op het nippertje: OEF!
+NEAR_MISS_PX = 12
+
+# Zo lang wiebelt het beeld even als je geraakt wordt
+SHAKE_S = 0.25
+
+# Zo lang zie je eerst de botsing (de raaf die valt, stuitert en duizelig
+# wordt) voor het game-over-paneel komt
+CRASH_S = 1.0
+
+# Zo lang kijkt de raaf blij na een punt, en zo vaak knippert hij (seconden)
+HAPPY_S = 0.5
+BLINK_S = 0.14
+BLINK_EVERY_S = (2.5, 5.5)
+
+# Wat de raaf in het beginscherm zegt, om mensen te lokken, en wat hij zegt
+# als hij beduusd op de kade zit
+GREETINGS = ["HOI!", "SPRING MAAR!", "KOM JE?", "IK WACHT..."]
+OUCH = ["OEPS!", "AU!", "OEI!", "HOPLA!"]
+
+# De raaf veert mee als hij afzet: eerst plat, dan lang, dan weer gewoon.
+# (tijd sinds de afzet, breedte, hoogte)
+SQUASH = [(0.0, 1.2, 0.82), (0.07, 0.9, 1.12), (0.18, 1.0, 1.0)]
+
 
 def level_to_y(level):
     return FLOOR_Y - level * (FLOOR_Y - TOP_Y)
@@ -95,18 +165,35 @@ def y_to_level(y):
     return (FLOOR_Y - y) / float(FLOOR_Y - TOP_Y)
 
 
+def today():
+    """De datum van vandaag, voor de beste score van de dag."""
+    return time.strftime("%Y-%m-%d")
+
+
 def load_highscore():
+    """(beste ooit, dag, beste van die dag). Een oud bestand zonder dag kan ook."""
     try:
         with open(HIGHSCORE_FILE, "r", encoding="utf-8") as handle:
-            return int(json.load(handle).get("best", 0))
+            data = json.load(handle)
+        day = data.get("today") or {}
+        return int(data.get("best", 0)), day.get("date"), int(day.get("best", 0))
     except Exception:
-        return 0
+        return 0, None, 0
 
 
-def save_highscore(best):
+def save_highscore(best, day, best_today):
     try:
         with open(HIGHSCORE_FILE, "w", encoding="utf-8") as handle:
-            json.dump({"best": int(best)}, handle)
+            json.dump({"best": int(best), "today": {"date": day, "best": int(best_today)}}, handle)
+    except Exception:
+        pass
+
+
+def log_game(entry):
+    """Een potje achteraan in games.jsonl. Lukt dat niet, dan speelt het spel gewoon door."""
+    try:
+        with open(GAMES_FILE, "a", encoding="utf-8") as handle:
+            handle.write(json.dumps(entry) + "\n")
     except Exception:
         pass
 
@@ -121,6 +208,7 @@ class Pipe:
         self.gap_y = float(gap_y)
         self.gap = float(gap)
         self.scored = False
+        self.closest = float("inf")    # hoe krap de raaf erlangs kwam, px
 
     @property
     def top_rect(self):
@@ -130,6 +218,29 @@ class Pipe:
     def bottom_rect(self):
         top = int(self.gap_y + self.gap / 2)
         return pygame.Rect(int(self.x), top, PIPE_W, HEIGHT - GROUND_H - top)
+
+
+class Particle:
+    """Een blokje dat even rondvliegt: een veer, een stofwolkje, een sterretje."""
+
+    __slots__ = ("x", "y", "vx", "vy", "age", "life", "color", "w", "h", "gravity", "sway")
+
+    def __init__(self, x, y, vx, vy, life, color, w=4, h=4, gravity=0.0, sway=0.0):
+        self.x, self.y, self.vx, self.vy = x, y, vx, vy
+        self.age, self.life = 0.0, life
+        self.color, self.w, self.h = color, w, h
+        self.gravity, self.sway = gravity, sway
+
+    def update(self, dt):
+        self.age += dt
+        self.vy += self.gravity * dt
+        if self.sway:
+            # een veer dwarrelt: heen en weer, en valt dan langzamer
+            self.vy = min(self.vy, 90.0)
+            self.x += math.sin(self.age * 7.0 + self.life * 10.0) * self.sway * dt
+        self.x += self.vx * dt
+        self.y += self.vy * dt
+        return self.age < self.life
 
 
 class FlappyGame:
@@ -174,10 +285,12 @@ class FlappyGame:
         self.running = True
         self.state = "menu"
         self.score = 0
-        self.best = load_highscore()
+        # de beste ooit, en de beste van vandaag: die laatste is voor de meeste
+        # bezoekers haalbaar, en dat houdt het spannend
+        self.best, self.day, self.best_today = load_highscore()
+        self.new_today = False
         self.toast = ""
         self.toast_until = 0.0
-        self.flash = 0.0
         self.scroll = 0.0
         self.dead_at = 0.0
 
@@ -189,6 +302,8 @@ class FlappyGame:
         self.last_height = None        # laatst gemeten sprong, cm
         self.reference = None          # je normale sprong, cm
         self._normal = deque(maxlen=NORMAL_OVER_JUMPS)
+        self._normal_speed = deque(maxlen=NORMAL_OVER_JUMPS)   # en je afzetsnelheid, cm/s
+        self._cheered = False          # deze sprong werd al bij het loskomen gevierd
         # De raaf hangt op float_y, die soepel naar base_y schuift, en maakt
         # daarbovenop bij elke sprong een wipje.
         self.last_climb = None         # hoeveel px de laatste sprong opleverde
@@ -201,15 +316,39 @@ class FlappyGame:
         self._intervals = deque(maxlen=3)
         self._last_bottom = None
         self._falling = True
-        self._takeoff = None           # (loskomen, base_y toen) van de sprong in de lucht
+        self._takeoff = None           # (loskomen, base_y toen, voorschot px) van de sprong in de lucht
         self._free_since = None        # sinds wanneer het doek vrij hangt
         self._left_after_death = False
         self.run_best_height = 0.0
+        self.run_started = 0.0         # voor het logboek: wanneer deze beurt begon,
+        self.run_jumps = 0             # hoeveel sprongen,
+        self.run_early = 0             # en hoe vaak het voorschot aansloeg
         self.meter_peak = 0.0
         self.reported_problem = None
         self.pipes = []
         self._warmup_heights = []
+        self._warmup_speeds = []
         self._warmup_started = 0.0
+
+        # alles wat het leuk maakt om naar te kijken
+        self.sounds = Sounds(enabled=False)
+        self.particles = []
+        self.floaters = []             # teksten die even opstijgen: HOGER!, OEF!
+        self.shake_until = -99.0
+        self.score_pop_at = -99.0
+        self.count_start = None        # 3, 2, 1, GO!
+        self.count_stage = -1
+        self.daytime = 0.0             # loopt op met de score: van ochtend naar nacht
+        self.new_record = False
+        self.ouch = OUCH[0]
+        self.last_ratio = 1.0          # laatste sprong gedeeld door je normale sprong
+        self.last_cheer = -99.0
+        self._bird_cache = {}
+        self._panels = {}
+        self.blink_until = -99.0
+        self.next_blink = 0.0
+        self.face_frames = {}
+        self.star = None
 
     # -- opstarten ---------------------------------------------------------
 
@@ -219,6 +358,14 @@ class FlappyGame:
             # Space. Je terminal blijft dan gewoon in beeld en het lijkt alsof
             # er niets gebeurt, terwijl het spel op een ander bureaublad draait.
             os.environ.setdefault("SDL_VIDEO_MAC_FULLSCREEN_SPACES", "0")
+        # Voor pygame.init(): die opent de mixer anders al in stereo op 44,1 kHz.
+        # Een kleine buffer (256 samples, 12 ms) zodat het fluitje klinkt als
+        # je springt, niet een tel later. Zonder mixer (of geluidskaart) speelt
+        # het spel gewoon stil.
+        try:
+            pygame.mixer.pre_init(RATE, -16, 1, 256)
+        except (AttributeError, NotImplementedError, pygame.error):
+            pass
         pygame.init()
         pygame.display.set_caption("Flappy Raaf")
         flags = pygame.SCALED
@@ -230,13 +377,19 @@ class FlappyGame:
         self.clock = pygame.time.Clock()
         self.background = self.theme.make_background()
         self.bird_frames = [f.convert_alpha() for f in self.theme.make_bird_frames()]
-        self._rotated = {}          # gedraaide vogels onthouden per hoek
-        self.font_huge = pygame.font.Font(None, 120)
-        self.font_big = pygame.font.Font(None, 64)
-        self.font = pygame.font.Font(None, 36)
-        self.font_small = pygame.font.Font(None, 26)
+        dead = self.theme.make_dead_frame()
+        self.dead_frame = dead.convert_alpha() if dead is not None else None
+        for face in ("blink", "happy", "dazed"):
+            frames = self.theme.make_face_frames(face)
+            if frames:
+                self.face_frames[face] = [f.convert_alpha() for f in frames]
+        self.star = self.theme.make_star()
+        # Als het scherm schudt, eerst hierop tekenen en dan verschoven neerzetten
+        self.canvas = pygame.Surface((WIDTH, HEIGHT)).convert()
         self.sounds = Sounds(self.config.get("sound.enabled", True),
-                             self.config.get("sound.style", "trampoline"))
+                             self.config.get("sound.style", "arcade"),
+                             music=self.config.get("sound.music", True),
+                             music_volume=self.config.get("sound.music_volume", 0.2))
 
     def _open_window(self, flags):
         """Open het venster, met steeds simpelere pogingen als het niet lukt."""
@@ -275,10 +428,14 @@ class FlappyGame:
 
     # -- spelverloop -------------------------------------------------------
 
-    def reset(self):
-        """Een nieuwe beurt, meteen spelen."""
+    def reset(self, count_delay=0.0):
+        """Een nieuwe beurt, meteen spelen. De eerste toren is nog ver weg: in
+        die tijd telt het spel af."""
         self.score = 0
+        self.new_record = self.new_today = False
         self.run_best_height = 0.0
+        self.run_started = time.monotonic()
+        self.run_jumps = self.run_early = 0
         # Na game over ligt de raaf op de grond; daar zou hij meteen weer dood zijn
         self.bird_y = min(self.bird_y, FLOOR_Y)
         self.bird_vy = 0.0
@@ -292,9 +449,14 @@ class FlappyGame:
         self._falling = True
         now = time.monotonic()
         self.hop(now, now + self.period)
+        self.count_start = now + count_delay
+        self.count_stage = -1
+        self.sounds.music_on()
 
     def begin_run(self, now, pause):
         """Start een beurt. Een nieuwe speler meten we eerst even."""
+        self.sounds.play("coin")
+        self.sounds.music_on()
         if self.reference is not None and pause <= self.same_player and not self._left_after_death:
             # Dezelfde speler die na game over gewoon doorsprong: die hoeft
             # niet opnieuw in te springen.
@@ -305,6 +467,7 @@ class FlappyGame:
         self.pipes = []
         self.base_y = level_to_y(0.5)
         self._warmup_heights = []
+        self._warmup_speeds = []
         self._warmup_started = now
         self.state = "warmup"
 
@@ -328,13 +491,17 @@ class FlappyGame:
         heights = self._warmup_heights[-3:]
         self._normal.clear()
         self._normal.extend(heights)
+        self._normal_speed.clear()
+        self._normal_speed.extend(v for v in self._warmup_speeds[-3:] if v)
         if heights:
             self.reference = median(heights)
             self.set_toast("jouw normale sprong: %d cm" % round(self.reference), 2.5)
         else:
             # Niemand sprong echt: dan maar een gewone sprong op een mini-trampoline
             self.reference = self.default_reference
-        self.reset()
+        self.sounds.play("ready")
+        # eerst het akkoordje, dan pas aftellen
+        self.reset(count_delay=0.6)
 
     def random_gap_y(self, gap, previous=None):
         """Kies de hoogte van het volgende gat.
@@ -399,6 +566,13 @@ class FlappyGame:
             self.float_y, self.float_vy = self.bird_y, 0.0
         self.last_flap_t = now
         self.hop_start, self.hop_end = now, end
+        if self.state in ("warmup", "playing"):
+            # een wolkje lucht onder de vleugels
+            for _ in range(3):
+                self.particles.append(Particle(
+                    BIRD_X - 24 + FX.uniform(-8, 8), self.bird_y + 20,
+                    FX.uniform(-110, -40), FX.uniform(10, 70),
+                    FX.uniform(0.25, 0.4), (236, 240, 255)))
 
     def on_takeoff(self, takeoff):
         """Je komt los van het doek. Telt nog niet als springen: dat doet pas
@@ -406,32 +580,54 @@ class FlappyGame:
         now = time.monotonic()
         if self.state not in ("warmup", "playing"):
             return
-        self.sounds.play("flap")
         if self._falling:
             # Los zonder dat we een afzet zagen: de eerste sprong vanuit
             # stilstaan. Dan nu het wipje, zodat je hem meteen opvangt.
             self.hop(now, now + self.period)
         if self.state == "playing":
-            self._takeoff = (takeoff.t, self.base_y)
+            early = self.early_climb(takeoff)
+            self._takeoff = (takeoff.t, self.base_y, early)
+            self.run_early += early > 0
+            # het feestje nu al, terwijl je de lucht in gaat
+            self._cheered = early > 0
+            if self._cheered:
+                self.celebrate(now)
+
+    def early_climb(self, takeoff):
+        """Het voorschot in px, uit hoe snel het doek je lanceerde.
+
+        Alleen als de sprong duidelijk hoger wordt dan normaal, zie EARLY_UP.
+        Met een voorspelde hoogte van (snelheid / normaal)^2 keer je normale
+        sprong: h = v^2 / 2g.
+        """
+        if takeoff.from_standing or not takeoff.speed or len(self._normal_speed) < 3:
+            return 0.0
+        ratio = takeoff.speed / median(self._normal_speed)
+        if ratio < EARLY_UP:
+            return 0.0
+        guess = EARLY_SHARE * self.climb(self.reference * ratio ** 2)
+        return max(0.0, min(EARLY_MAX_UP_PX, guess))
 
     def lift(self):
-        """Hang je langer in de lucht dan normaal, dan stijgt de raaf al mee.
+        """De raaf gaat al mee terwijl je in de lucht hangt.
 
-        Hoe hoog je gaat is pas bekend als je landt. Maar wie na een normale
-        vluchttijd nog in de lucht is, springt hoger dan normaal: minstens
-        g/8 * t^2. Dat stuk krijgt de raaf meteen. Duurt het langer dan een
-        echte sprong kan, dan is het een meetfout, en gaat hij terug naar waar
-        hij bij het loskomen was.
+        Hoe hoog je gaat is pas zeker als je landt. Maar er is een voorschot
+        uit je afzetsnelheid (zie early_climb), en wie na een normale
+        vluchttijd nog in de lucht is, springt sowieso hoger dan normaal:
+        minstens g/8 * t^2. Van die twee krijgt de raaf meteen het meeste.
+        Duurt het langer dan een echte sprong kan, dan is het een meetfout, en
+        gaat hij terug naar waar hij bij het loskomen was.
         """
         flight = self.tracker.in_flight()
         if flight is None or self._takeoff is None or flight[0] != self._takeoff[0]:
             return
+        start, early = self._takeoff[1], self._takeoff[2]
         at_least = G * flight[1] ** 2 / 8.0
         if at_least > IMPLAUSIBLE * self.reference:
-            self.set_base(self._takeoff[1])
+            self.set_base(start)
             return
-        credit = self.climb(min(at_least, LIFT_MAX * self.reference))
-        self.set_base(self._takeoff[1] - max(0.0, credit))
+        airtime = self.climb(min(at_least, LIFT_MAX * self.reference))
+        self.set_base(start - max(early, airtime, 0.0))
 
     def on_flight(self, flight):
         """Je bent geland: nu weten we precies hoe hoog de sprong was."""
@@ -451,10 +647,45 @@ class FlappyGame:
             # een sprong vanuit stilstaan is een aanloopje, geen normale sprong
             if flight.height >= MIN_HEIGHT_CM and not flight.from_standing:
                 self._warmup_heights.append(flight.height)
+                self._warmup_speeds.append(flight.speed)
+                # elke gemeten sprong een toon hoger
+                self.sounds.warmup_note(len(self._warmup_heights) - 1)
+            else:
+                self.sounds.play("jump")
             if self.warmed_up():
                 self.finish_warmup()
         elif self.state == "playing":
             self.steer(flight)
+            self.jump_feedback(flight, now)
+
+    def jump_feedback(self, flight, now):
+        """Hoor (en soms zie) je hoe je sprong was: lager, gewoon, hoger of super.
+
+        Werd de sprong bij het loskomen al gevierd, dan niet nog een keer.
+        """
+        cheered, self._cheered = self._cheered, False
+        if cheered and self.last_climb > 0:
+            return
+        if self.last_ratio >= SUPER_JUMP and not flight.from_standing and self.last_climb > 0:
+            self.celebrate(now)
+        elif self.last_climb > 0:
+            self.sounds.play("jump_high")
+        elif self.last_climb < 0:
+            self.sounds.play("jump_low")
+        else:
+            self.sounds.play("jump")
+
+    def celebrate(self, now):
+        """Een superprong: een lang fluitje omhoog, sterretjes en een juichkreet."""
+        self.sounds.play("jump_super")
+        for _ in range(8):
+            self.particles.append(Particle(
+                BIRD_X + FX.uniform(-30, 30), self.bird_y + FX.uniform(-20, 30),
+                FX.uniform(-60, 60), FX.uniform(40, 140),
+                FX.uniform(0.3, 0.55), FX.choice([(255, 208, 64), (255, 255, 255)])))
+        if now - self.last_cheer > CHEER_EVERY_S:
+            self.last_cheer = now
+            self.float_text(FX.choice(CHEERS), BIRD_X + 150, self.bird_y - 70, self.theme.gold)
 
     def steer(self, flight):
         """Geland: de raaf schuift met hoe hoog deze sprong was, t.o.v. je normale sprong.
@@ -462,6 +693,7 @@ class FlappyGame:
         Gemeten aan de vluchttijd. De diepte van het doek bij de afzet zegt te
         weinig over hoe hoog je gaat.
         """
+        self.last_ratio = flight.height / self.reference
         start = self.base_y
         if self._takeoff is not None and self._takeoff[0] == flight.takeoff:
             start = self._takeoff[1]    # wat hij in de lucht al kreeg, telt nu opnieuw
@@ -471,6 +703,7 @@ class FlappyGame:
             self.last_climb = 0.0
             return
         self.run_best_height = max(self.run_best_height, flight.height)
+        self.run_jumps += 1
         self.last_climb = self.climb(flight.height)
         if flight.from_standing:
             # het aanloopje vanuit stilstaan: wie weer begint, zakt daar niet van
@@ -479,6 +712,8 @@ class FlappyGame:
         if flight.height >= MIN_HEIGHT_CM and not flight.from_standing:
             self._normal.append(flight.height)
             self.reference = median(self._normal)
+            if flight.speed:
+                self._normal_speed.append(flight.speed)
 
     def set_base(self, y):
         # niet hoger dan dat het wipje nog onder de bovenkant past
@@ -504,12 +739,100 @@ class FlappyGame:
         self.state = "dead"
         self.dead_at = time.monotonic()
         self._left_after_death = False
-        self.bird_vy = 0.0
-        self.flash = 1.0
-        self.sounds.play("crash")
-        if self.score > self.best:
-            self.best = self.score
-            save_highscore(self.best)
+        self.bird_vy = -180.0          # een klein sprongetje van schrik
+        self.count_start = None
+        self.floaters = []
+        self.shake_until = self.dead_at + SHAKE_S
+        self.new_day()
+        self.new_record = self.score > self.best
+        self.new_today = not self.new_record and self.score > max(0, self.best_today)
+        self.ouch = FX.choice(OUCH)
+        self.sounds.music_off()
+        self.sounds.play("record" if self.new_record or self.new_today else "gameover")
+        # een paar veertjes die rustig naar beneden dwarrelen
+        colors = [(52, 50, 80), (92, 90, 140)]
+        for _ in range(6):
+            self.particles.append(Particle(
+                BIRD_X + FX.uniform(-16, 16), self.bird_y + FX.uniform(-12, 12),
+                FX.uniform(-90, 90), FX.uniform(-170, -50),
+                FX.uniform(1.6, 2.4), FX.choice(colors), w=8, h=4,
+                gravity=260.0, sway=FX.uniform(50, 90)))
+        if self.bird_y >= GROUND_Y - 1:
+            self.dust(BIRD_X, GROUND_Y + BIRD_R)
+        if self.new_record or self.new_today:
+            self.best = max(self.best, self.score)
+            self.best_today = self.score
+            save_highscore(self.best, self.day, self.best_today)
+        log_game({
+            "time": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "score": self.score,
+            "seconds": round(self.dead_at - self.run_started, 1),
+            "jumps": self.run_jumps,
+            "normal_cm": round(self.reference or 0.0, 1),
+            "highest_cm": round(self.run_best_height, 1),
+            "early": self.run_early,
+            "record": self.new_record,
+            "best_today": self.new_today,
+            "sensor": self.sensor.name,
+        })
+
+    def new_day(self):
+        """Is het een nieuwe dag, dan begint de beste van vandaag weer bij nul.
+        Het spel draait op de Pi dagen achter elkaar door."""
+        if self.day != today():
+            self.day, self.best_today = today(), 0
+
+    def dust(self, x, y):
+        for _ in range(10):
+            self.particles.append(Particle(
+                x + FX.uniform(-20, 20), y - 4, FX.uniform(-180, 180),
+                FX.uniform(-200, -40), FX.uniform(0.35, 0.7), (214, 198, 168),
+                gravity=600.0))
+
+    def float_text(self, text, x, y, color, life=1.0):
+        """Een tekst die even opstijgt en dan weg is."""
+        self.floaters.append([text, float(x), float(y), time.monotonic(), life, color])
+
+    def on_score(self, pipe):
+        """Door een gat heen: muntje, en af en toe wat extra's."""
+        now = time.monotonic()
+        self.score_pop_at = now
+        if self.score % 10 == 0:
+            self.sounds.play("milestone")
+            self.float_text(FX.choice(PRAISE), BIRD_X + 150, self.bird_y - 70, self.theme.gold)
+        else:
+            self.sounds.play("score")
+        if pipe.closest < NEAR_MISS_PX:
+            self.sounds.play("phew")
+            self.float_text("OEF!", BIRD_X + 110, self.bird_y + 60, WHITE, life=0.8)
+        for _ in range(6):
+            angle = FX.uniform(0, 2 * math.pi)
+            speed = FX.uniform(80, 200)
+            self.particles.append(Particle(
+                BIRD_X + 10, self.bird_y, math.cos(angle) * speed, math.sin(angle) * speed,
+                FX.uniform(0.25, 0.45), (255, 208, 64), gravity=300.0))
+
+    def update_effects(self, dt, now):
+        """Deeltjes, de tijd van de dag en het aftellen. Los van het spel zelf."""
+        if self.particles:
+            self.particles = [p for p in self.particles if p.update(dt)][-200:]
+        if self.floaters:
+            self.floaters = [f for f in self.floaters if now - f[3] < f[4]]
+        target = self.score if self.state in ("playing", "dead") else 0.0
+        self.daytime += (target - self.daytime) * min(1.0, dt * 1.5)
+        if now >= self.next_blink:
+            self.blink_until = now + BLINK_S
+            self.next_blink = now + FX.uniform(*BLINK_EVERY_S)
+        if self.count_start is not None and now >= self.count_start:
+            stage = int((now - self.count_start) // COUNT_STEP_S)
+            if stage > self.count_stage:
+                self.count_stage = stage
+                if stage < 3:
+                    self.sounds.play("count")
+                elif stage == 3:
+                    self.sounds.play("go")
+                else:
+                    self.count_start = None
 
     # -- hoofdlus ----------------------------------------------------------
 
@@ -532,6 +855,7 @@ class FlappyGame:
                     self.update(self.PHYSICS_DT)
                     opgespaard -= self.PHYSICS_DT
 
+                self.sounds.tick()
                 self.draw()
                 pygame.display.flip()
         finally:
@@ -619,11 +943,11 @@ class FlappyGame:
     def update(self, dt):
         now = time.monotonic()
         self.scroll += self.speed * dt
-        self.flash = max(0.0, self.flash - dt * 2.5)
+        self.update_effects(dt, now)
 
         if self.state == "menu":
             # onder het menupaneel, zodat het vogeltje er niet achter verdwijnt
-            self.bird_y = 566 + 14 * math.sin(now * 3.0)
+            self.bird_y = 578 + 10 * math.sin(now * 3.0)
             return
 
         # Van het doek stappen lijkt voor de sensor op een sprong: daarom op
@@ -636,8 +960,17 @@ class FlappyGame:
         if self.state == "dead":
             if self._free_since is not None and now - self._free_since > LEFT_MAT_S:
                 self._left_after_death = True
-            self.bird_vy = min(700.0, self.bird_vy + 1800.0 * dt)
-            self.bird_y = min(GROUND_Y, self.bird_y + self.bird_vy * dt)
+            if self.bird_y < GROUND_Y or self.bird_vy < 0:
+                self.bird_vy = min(700.0, self.bird_vy + 1800.0 * dt)
+                self.bird_y += self.bird_vy * dt
+            if self.bird_y >= GROUND_Y:
+                # op de kade: een keer stuiteren, dan blijft hij duizelig zitten
+                self.bird_y = GROUND_Y
+                if self.bird_vy > 250.0:
+                    self.dust(BIRD_X, GROUND_Y + BIRD_R)
+                    self.bird_vy = -self.bird_vy * 0.35
+                else:
+                    self.bird_vy = 0.0
             if now - max(self.dead_at, self.last_activity) > BACK_TO_MENU_S:
                 self.state = "menu"
                 self.pipes = []
@@ -669,7 +1002,7 @@ class FlappyGame:
             if not pipe.scored and pipe.x + PIPE_W < BIRD_X - BIRD_R:
                 pipe.scored = True
                 self.score += 1
-                self.sounds.play("score")
+                self.on_score(pipe)
 
         if self.bird_y < TOP_Y:
             self.bird_y = TOP_Y
@@ -685,33 +1018,51 @@ class FlappyGame:
             if bird_rect.colliderect(pipe.top_rect) or bird_rect.colliderect(pipe.bottom_rect):
                 self.die()
                 return
+            if bird_rect.right > pipe.x and bird_rect.left < pipe.x + PIPE_W:
+                pipe.closest = min(pipe.closest, bird_rect.top - pipe.top_rect.bottom,
+                                   pipe.bottom_rect.top - bird_rect.bottom)
 
     # -- tekenen -----------------------------------------------------------
 
     def draw(self):
+        now = time.monotonic()
         screen = self.screen
-        screen.blit(self.background, (0, 0))
-        self.theme.draw_far(screen, self.scroll)
+        shaking = now < self.shake_until
+        world = self.canvas if shaking else screen
 
+        self.theme.set_daytime(self.daytime)
+        self.theme.draw_sky(world, self.background, self.scroll)
+        self.theme.draw_far(world, self.scroll)
         for pipe in self.pipes:
-            self.theme.draw_obstacle(screen, pipe)
+            self.theme.draw_obstacle(world, pipe)
+        self.theme.draw_ground(world, self.scroll)
+        self.draw_bird(world)
+        for p in self.particles:
+            world.fill(p.color, (int(p.x), int(p.y), p.w, p.h))
+        if self.state == "dead":
+            self.draw_dizzy(world, now)
 
-        self.theme.draw_ground(screen, self.scroll)
-        self.draw_bird(screen)
+        if shaking:
+            # een kort wiebeltje heen en weer, twee blokjes ver en uitdempend
+            left = (self.shake_until - now) / SHAKE_S
+            dx = 4 * int(round(math.sin(now * 70.0) * 2.0 * min(1.0, left * 1.5)))
+            screen.fill(self.theme.ink)
+            screen.blit(self.canvas, (dx, 0))
 
         if self.state == "playing":
             self.draw_score(screen)
+            self.draw_countdown(screen, now)
         elif self.state == "menu":
-            self.draw_menu(screen)
+            self.draw_menu(screen, now)
         elif self.state == "warmup":
             self.draw_warmup(screen)
+        elif now - self.dead_at < CRASH_S:
+            self.draw_score(screen)
         else:
-            self.draw_gameover(screen)
-
-        if self.flash > 0:
-            overlay = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
-            overlay.fill((255, 255, 255, int(180 * self.flash)))
-            screen.blit(overlay, (0, 0))
+            self.draw_gameover(screen, now)
+        if self.state == "dead" and self.bird_y >= GROUND_Y and self.bird_vy == 0.0:
+            self.draw_bubble(screen, self.ouch, (BIRD_X + 64, int(self.bird_y) - 12))
+        self.draw_floaters(screen, now)
 
         if self.show_debug:
             self.draw_debug(screen)
@@ -719,120 +1070,247 @@ class FlappyGame:
         if self.reported_problem:
             self.draw_problem(screen, self.reported_problem)
 
-        if self.toast and self.state == "playing" and time.monotonic() < self.toast_until:
+        if self.toast and self.state == "playing" and now < self.toast_until:
             # onder de score, en alleen tijdens het spelen: anders valt hij
             # over de score of over het game-over-paneel
-            label = self.font.render(self.toast, True, WHITE)
-            box = label.get_rect(midtop=(WIDTH // 2, 190))
-            pygame.draw.rect(screen, self.theme.ink, box.inflate(28, 16), border_radius=8)
+            label = pixelfont.render(self.toast, 3, WHITE, outline=None)
+            box = label.get_rect(midtop=(WIDTH // 2, 184))
+            self.draw_panel(screen, box.inflate(40, 28))
             screen.blit(label, box)
 
     def draw_problem(self, screen, problem):
         """Op de trampoline staat geen toetsenbord: zeg in beeld wat er mis is."""
-        label = self.font.render(problem, True, WHITE)
+        label = pixelfont.render(problem, 3, WHITE, outline=None)
         box = label.get_rect(center=(WIDTH // 2, HEIGHT - GROUND_H // 2))
-        pygame.draw.rect(screen, (190, 40, 40), box.inflate(36, 20), border_radius=10)
+        screen.fill(self.theme.accent, box.inflate(40, 24))
+        screen.fill((150, 24, 32), box.inflate(32, 16))
         screen.blit(label, box)
 
+    def draw_dizzy(self, screen, now):
+        """Sterretjes die rond zijn kop draaien, zoals in een tekenfilm."""
+        if self.star is None or self.bird_y < GROUND_Y or self.bird_vy != 0.0:
+            return
+        center_x, center_y = BIRD_X + 20, self.bird_y - 34
+        for i in range(3):
+            angle = now * 3.0 + i * 2.0 * math.pi / 3.0
+            x = center_x + math.cos(angle) * 44
+            y = center_y + math.sin(angle) * 12
+            screen.blit(self.star, self.star.get_rect(center=(int(x) // 4 * 4, int(y) // 4 * 4)))
+
+    def squash(self, now):
+        """Hoeveel breder en lager de raaf is: hij veert mee met je afzet."""
+        if self.state not in ("warmup", "playing") or self._falling:
+            return 1.0, 1.0
+        t = now - self.hop_start
+        for (t0, w0, h0), (t1, w1, h1) in zip(SQUASH, SQUASH[1:]):
+            if t0 <= t < t1:
+                f = (t - t0) / (t1 - t0)
+                return w0 + (w1 - w0) * f, h0 + (h1 - h0) * f
+        return 1.0, 1.0
+
+    def bird_face(self, now):
+        """Welk gezicht: blij na een punt of een superprong, anders af en toe knipperen."""
+        if self.state == "dead":
+            return "dazed"
+        if self.state == "playing" and (now - self.score_pop_at < HAPPY_S or
+                                        now - self.last_cheer < HAPPY_S):
+            return "happy"
+        if self.state == "menu" and self.waving(now):
+            return "happy"
+        if now < self.blink_until:
+            return "blink"
+        return None
+
+    @staticmethod
+    def waving(now):
+        """In het beginscherm zwaait de raaf af en toe met zijn vleugel."""
+        return now % 4.0 < 0.9
+
     def draw_bird(self, screen):
+        now = time.monotonic()
         angle = max(-70.0, min(25.0, -self.bird_vy * 0.08))
+        # net na een landing de slag omlaag, dan omhoog, daarna zweven
+        since = now - self.last_flap_t
+        frame = 1 if since < 0.10 else 2 if since < 0.24 else 0
         if self.state == "menu":
             angle = 0.0
-        # net na een landing de slag omlaag, dan omhoog, daarna zweven
-        since = time.monotonic() - self.last_flap_t
-        frame = 1 if since < 0.10 else 2 if since < 0.24 else 0
+            frame = (2, 0)[int(now * 7) % 2] if self.waving(now) else 0
+        face = self.bird_face(now)
+        if self.state == "dead" and (self.bird_y < GROUND_Y or self.dead_frame is None
+                                     or "dazed" not in self.face_frames):
+            # tijdens de val: vleugels omhoog van schrik
+            face, frame = "dead", 0
+        elif self.state == "dead":
+            angle, frame = 0.0, 0     # beduusd op de kade
+        if face == "dead":
+            base = self.dead_frame if self.dead_frame is not None else self.bird_frames[0]
+        elif face in self.face_frames:
+            base = self.face_frames[face][frame]
+        else:
+            base = self.bird_frames[frame]
+        sx, sy = self.squash(now)
+        size = (max(1, int(round(base.get_width() * sx))), max(1, int(round(base.get_height() * sy))))
+        halo = self.theme.bird_halo()
         # de hoek afronden op 5 graden, dan hoeft hij maar een keer per stand
         # gedraaid te worden in plaats van elk frame opnieuw
-        key = (frame, int(round(angle / 5.0)))
-        rotated = self._rotated.get(key)
-        if rotated is None:
-            rotated = pygame.transform.rotate(self.bird_frames[frame], key[1] * 5.0)
-            self._rotated[key] = rotated
-        screen.blit(rotated, rotated.get_rect(center=(BIRD_X, int(self.bird_y))))
+        key = (face, frame, int(round(angle / 5.0)), size, halo)
+        bird = self._bird_cache.get(key)
+        if bird is None:
+            if size != base.get_size():
+                base = pygame.transform.scale(base, size)
+            if halo:
+                base = with_halo(base, halo)
+            # Eerst draaien, dan pas opblazen: zo blijft ook een schuine raaf
+            # uit hele blokjes bestaan.
+            bird = pygame.transform.rotate(base, key[2] * 5.0)
+            pixel = self.theme.pixel
+            if pixel > 1:
+                bird = pygame.transform.scale(bird, (bird.get_width() * pixel, bird.get_height() * pixel))
+            if len(self._bird_cache) > 400:
+                self._bird_cache.clear()
+            self._bird_cache[key] = bird
+        screen.blit(bird, bird.get_rect(center=(BIRD_X, int(self.bird_y))))
 
-    def _text(self, screen, font, text, center, color=None, shadow=True):
+    def say(self, screen, text, pos, size, color=None, anchor="center", shadow=None):
         color = self.theme.text if color is None else color
-        if shadow:
-            shadow = self.theme.ink
-            label = font.render(text, True, shadow)
-            screen.blit(label, label.get_rect(center=(center[0] + 3, center[1] + 3)))
-        label = font.render(text, True, color)
-        screen.blit(label, label.get_rect(center=center))
+        return pixelfont.draw(screen, text, pos, size, color, anchor=anchor,
+                              outline=self.theme.ink, shadow=shadow)
+
+    @staticmethod
+    def bob(now, speed=3.5):
+        """Zacht op en neer deinen, in hele blokjes: vriendelijker dan knipperen."""
+        return 4 * int(round(math.sin(now * speed)))
 
     def draw_score(self, screen):
-        self._text(screen, self.font_huge, str(self.score), (WIDTH // 2, 90))
+        pop = (time.monotonic() - self.score_pop_at) / 0.25
+        size = 12 + (int(round(3 * (1.0 - pop))) if pop < 1.0 else 0)
+        self.say(screen, str(self.score), (WIDTH // 2, 84), size, shadow=self.theme.shadow)
         if self.last_height is not None:
-            self._text(screen, self.font, "sprong %d cm" % round(self.last_height),
-                       (WIDTH // 2, 150), self.theme.text_dim)
+            self.say(screen, "sprong %d cm" % round(self.last_height), (WIDTH // 2, 158), 3,
+                     self.theme.text_dim)
+
+    def draw_countdown(self, screen, now):
+        if self.count_start is None or now < self.count_start:
+            return
+        elapsed = now - self.count_start
+        stage = int(elapsed // COUNT_STEP_S)
+        if stage > 3:
+            return
+        # elk getal wipt even op en zakt dan terug
+        f = (elapsed % COUNT_STEP_S) / COUNT_STEP_S
+        size = 18 + int(round(4 * (1.0 - f) ** 2))
+        text, color = ("GO!", self.theme.gold) if stage == 3 else (str(3 - stage), WHITE)
+        self.say(screen, text, (WIDTH // 2, HEIGHT // 2 + 10), size, color, shadow=self.theme.shadow)
+
+    def draw_floaters(self, screen, now):
+        for text, x, y, born, life, color in self.floaters:
+            age = now - born
+            size = 6 if age > 0.08 else 7
+            self.say(screen, text, (x, y - 60 * age), size, color, shadow=self.theme.shadow)
 
     def draw_panel(self, screen, rect):
-        panel = pygame.Surface(rect.size, pygame.SRCALPHA)
-        panel.fill(self.theme.panel)
+        """Een paneel met een zachte rand en ronde hoekjes."""
+        panel = self._panels.get(rect.size)
+        if panel is None:
+            w, h = rect.size
+            panel = pygame.Surface(rect.size, pygame.SRCALPHA)
+            panel.fill(self.theme.panel, (4, 8, w - 8, h - 16))
+            panel.fill(self.theme.panel, (8, 4, w - 16, h - 8))
+            edge = self.theme.panel_edge
+            for part in ((8, 0, w - 16, 4), (8, h - 4, w - 16, 4), (0, 8, 4, h - 16), (w - 4, 8, 4, h - 16),
+                         (4, 4, 4, 4), (w - 8, 4, 4, 4), (4, h - 8, 4, 4), (w - 8, h - 8, 4, 4)):
+                panel.fill(edge, part)
+            if len(self._panels) > 40:
+                self._panels.clear()
+            self._panels[rect.size] = panel
         screen.blit(panel, rect.topleft)
-        pygame.draw.rect(screen, WHITE, rect, 3, border_radius=14)
+
+    def draw_bubble(self, screen, text, bottomleft):
+        """Een tekstwolkje, met een puntje naar de raaf."""
+        label = pixelfont.render(text, 3, self.theme.ink, outline=None)
+        box = label.get_rect(bottomleft=bottomleft).inflate(32, 24)
+        box.bottomleft = bottomleft
+        edge, fill = self.theme.ink, self.theme.bubble
+        screen.fill(edge, box.inflate(0, -8))
+        screen.fill(edge, box.inflate(-8, 0))
+        screen.fill(fill, box.inflate(-8, -16))
+        screen.fill(fill, box.inflate(-16, -8))
+        # het puntje, linksonder
+        for i, width in enumerate((16, 12, 8, 4)):
+            screen.fill(edge, (box.left + 12, box.bottom - 4 + i * 4, width + 4, 4))
+            screen.fill(fill, (box.left + 16, box.bottom - 4 + i * 4, width - 4, 4))
+        screen.blit(label, label.get_rect(center=box.center))
 
     @property
     def simulated(self):
         return self.sensor.name == "simulatie"
 
-    def draw_menu(self, screen):
-        rect = pygame.Rect(0, 0, 760, 320)
-        rect.center = (WIDTH // 2, HEIGHT // 2 - 70)
+    def draw_menu(self, screen, now):
+        self.say(screen, self.theme.title, (WIDTH // 2, 124), 13, shadow=self.theme.accent)
+        rect = pygame.Rect(0, 0, 880, 300)
+        rect.midtop = (WIDTH // 2, 220)
         self.draw_panel(screen, rect)
-        self._text(screen, self.font_big, self.theme.title, (WIDTH // 2, rect.top + 66))
-        prompt = "SPATIE om te gaan springen" if self.simulated else "SPRING om te starten"
-        self._text(screen, self.font, prompt, (WIDTH // 2, rect.top + 130))
-        self._text(screen, self.font_small, "hoger springen is stijgen, lager springen is zakken",
-                   (WIDTH // 2, rect.top + 170), self.theme.text_dim, False)
+        prompt = "SPATIE om te beginnen" if self.simulated else "SPRING om te beginnen"
+        self.say(screen, prompt, (WIDTH // 2, rect.top + 64 + self.bob(now)), 5, self.theme.gold)
+        self.say(screen, "hoger springen = stijgen", (WIDTH // 2, rect.top + 130), 4, self.theme.text_dim)
+        self.say(screen, "lager springen = zakken", (WIDTH // 2, rect.top + 170), 4, self.theme.text_dim)
+        self.new_day()
+        self.say(screen, "beste vandaag: %d   ooit: %d" % (self.best_today, self.best),
+                 (WIDTH // 2, rect.top + 236), 4)
         how = ("simulatie: spatie = springen, pijltjes = hoger / lager" if self.simulated
-               else "een sensor onder het doek meet hoe hoog je springt")
-        self._text(screen, self.font_small, how,
-                   (WIDTH // 2, rect.top + 206), self.theme.text_dim, False)
-        self._text(screen, self.font_small, "beste score: %d" % self.best,
-                   (WIDTH // 2, rect.top + 236), self.theme.text_dim, False)
-        self._text(screen, self.font_small, "D = meter   F = volledig scherm   Esc = stoppen",
-                   (WIDTH // 2, rect.top + 278), self.theme.text_faint, False)
+               else "D = meter   F = volledig scherm   Esc = stoppen")
+        self.say(screen, how, (WIDTH // 2, HEIGHT - 28), 2, self.theme.text_faint)
+        if self.waving(now):
+            greeting = GREETINGS[int(now // 4.0) % len(GREETINGS)]
+            self.draw_bubble(screen, greeting, (BIRD_X + 44, int(self.bird_y) - 36))
 
     def draw_warmup(self, screen):
         # rechts van de raaf: die moet je juist zien meewippen bij elke sprong
-        rect = pygame.Rect(0, 0, 720, 236)
-        rect.center = (WIDTH // 2 + 150, HEIGHT // 2 - 60)
+        rect = pygame.Rect(0, 0, 720, 250)
+        rect.center = (WIDTH // 2 + 160, HEIGHT // 2 - 60)
         self.draw_panel(screen, rect)
-        self._text(screen, self.font_big, "even je sprong meten", (rect.centerx, rect.top + 60))
-        self._text(screen, self.font, "spring zoals je normaal springt",
-                   (rect.centerx, rect.top + 122))
+        self.say(screen, "even je sprong meten", (rect.centerx, rect.top + 62), 5)
+        self.say(screen, "spring zoals je normaal springt", (rect.centerx, rect.top + 124), 3,
+                 self.theme.text_dim)
 
-        # bolletjes die vollopen, zodat je ziet hoe lang het nog duurt
+        # hartjes die vollopen, zodat je ziet hoe lang het nog duurt
         done = len(self._warmup_heights)
-        step, radius = 36, 10
+        step = 56
         left = rect.centerx - (self.warmup_jumps - 1) * step // 2
-        y = rect.top + 180
         for i in range(self.warmup_jumps):
-            middle = (left + i * step, y)
             if i < done:
-                pygame.draw.circle(screen, self.theme.text, middle, radius)
+                self.say(screen, "\u2665", (left + i * step, rect.top + 190), 6, self.theme.accent)
             else:
-                pygame.draw.circle(screen, self.theme.text_faint, middle, radius, 2)
+                self.say(screen, "\u2661", (left + i * step, rect.top + 190), 6, self.theme.text_faint)
 
-    def draw_gameover(self, screen):
-        rect = pygame.Rect(0, 0, 620, 300)
-        rect.center = (WIDTH // 2, HEIGHT // 2 - 20)
+    def draw_gameover(self, screen, now):
+        rect = pygame.Rect(0, 0, 780, 460)
+        rect.center = (WIDTH // 2, HEIGHT // 2 - 44)
         self.draw_panel(screen, rect)
-        self._text(screen, self.font_big, "GAME OVER", (WIDTH // 2, rect.top + 62))
-        self._text(screen, self.font_huge, str(self.score), (WIDTH // 2, rect.top + 150))
-        stats = "beste score: %d" % self.best
+        self.say(screen, "GAME OVER", (WIDTH // 2, rect.top + 66), 9, self.theme.accent)
+        self.say(screen, str(self.score), (WIDTH // 2, rect.top + 196), 14, shadow=self.theme.shadow)
+        if self.new_record:
+            # goud en rood om en om, en deinen: dit mag gezien worden
+            color = self.theme.gold if now % 0.5 < 0.25 else self.theme.accent
+            self.say(screen, "nieuw record!", (WIDTH // 2, rect.top + 300 + self.bob(now, 6.0)), 5,
+                     color, shadow=self.theme.ink)
+        elif self.new_today:
+            self.say(screen, "beste van vandaag!", (WIDTH // 2, rect.top + 300 + self.bob(now, 6.0)), 5,
+                     self.theme.gold, shadow=self.theme.accent)
+        else:
+            self.say(screen, "beste vandaag: %d   ooit: %d" % (self.best_today, self.best),
+                     (WIDTH // 2, rect.top + 300), 4, self.theme.text_dim)
         if self.run_best_height:
-            stats += "   hoogste sprong: %d cm" % round(self.run_best_height)
-        self._text(screen, self.font_small, stats,
-                   (WIDTH // 2, rect.top + 210), self.theme.text_dim, False)
-        wait = self.restart_delay - (time.monotonic() - self.dead_at)
+            self.say(screen, "hoogste sprong: %d cm" % round(self.run_best_height),
+                     (WIDTH // 2, rect.top + 352), 3, self.theme.text_faint)
+        wait = self.restart_delay - (now - self.dead_at)
         if wait > 0:
-            self._text(screen, self.font, "even wachten...", (WIDTH // 2, rect.top + 258))
+            self.say(screen, "even uitrusten...", (WIDTH // 2, rect.top + 404), 4, self.theme.text_faint)
         else:
             prompt = "SPRING om opnieuw te spelen"
             if self.simulated and not self.sensor.jumping:
                 prompt = "SPATIE om opnieuw te spelen"
-            self._text(screen, self.font, prompt, (WIDTH // 2, rect.top + 258))
+            self.say(screen, prompt, (WIDTH // 2, rect.top + 404 + self.bob(now)), 4, self.theme.gold)
 
     def draw_debug(self, screen):
         tracker, sensor = self.tracker, self.sensor
@@ -849,29 +1327,36 @@ class FlappyGame:
             "hoogte: %.2f   na deze sprong: %.2f" % (y_to_level(self.bird_y), y_to_level(self.base_y)),
         ]
 
-        rect = pygame.Rect(0, 0, 500, 68 + 24 * len(lines))
+        rect = pygame.Rect(0, 0, 760, 84 + 22 * len(lines))
         rect.bottomleft = (24, HEIGHT - 24)
         self.draw_panel(screen, rect)
-        y = rect.top + 16
+        y = rect.top + 20
         for line in lines:
-            label = self.font_small.render(line, True, WHITE)
-            screen.blit(label, (rect.left + 18, y))
-            y += 24
+            self.say(screen, line, (rect.left + 22, y), 2, anchor="topleft")
+            y += 22
 
         # De diepte van het doek, met streepjes op de twee drempels
-        bar = pygame.Rect(rect.left + 18, rect.bottom - 58, rect.width - 36, 26)
-        pygame.draw.rect(screen, (10, 14, 20), bar, border_radius=6)
+        bar = pygame.Rect(rect.left + 22, rect.bottom - 64, rect.width - 44, 24)
+        screen.fill((10, 14, 20), bar)
         scale = max(40.0, self.meter_peak * 1.1)
         level_w = int(bar.width * max(0.0, min(1.0, tracker.depth / scale)))
         color = (240, 96, 84) if tracker.on_mat else (120, 210, 140)
         if level_w > 0:
-            pygame.draw.rect(screen, color, (bar.left, bar.top, level_w, bar.height), border_radius=6)
+            screen.fill(color, (bar.left, bar.top, level_w, bar.height))
         for mark, mark_color in ((tracker.contact_cm, WHITE),
                                  (tracker.min_bounce_cm, (250, 220, 120))):
             x = bar.left + int(bar.width * min(1.0, mark / scale))
-            pygame.draw.line(screen, mark_color, (x, bar.top - 4), (x, bar.bottom + 4), 3)
-        pygame.draw.rect(screen, WHITE, bar, 2, border_radius=6)
+            screen.fill(mark_color, (x - 2, bar.top - 4, 4, bar.height + 8))
 
-        label = self.font_small.render("diepte %.1f cm   wit = contact, geel = landing" % tracker.depth,
-                                       True, self.theme.text_faint)
-        screen.blit(label, (rect.left + 18, rect.bottom - 26))
+        self.say(screen, "diepte %.1f cm   wit = contact, geel = landing" % tracker.depth,
+                 (rect.left + 22, rect.bottom - 30), 2, self.theme.text_faint, anchor="topleft")
+
+
+def with_halo(sprite, color):
+    """Een lichtrand van een blokje om de vogel, zodat hij 's nachts niet wegvalt."""
+    silhouette = pygame.mask.from_surface(sprite).to_surface(setcolor=color, unsetcolor=(0, 0, 0, 0))
+    out = pygame.Surface((sprite.get_width() + 2, sprite.get_height() + 2), pygame.SRCALPHA)
+    for dx, dy in ((0, 1), (2, 1), (1, 0), (1, 2)):
+        out.blit(silhouette, (dx, dy))
+    out.blit(sprite, (1, 1))
+    return out

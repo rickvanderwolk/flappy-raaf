@@ -34,8 +34,8 @@
     "_climb_px_comment": "Flap: hoeveel de raaf stijgt of zakt voorbij die marge, per verdubbeling. Twee keer zo hoog als normaal is bij 20% marge zo'n 125 px, 1.8 keer (zoals een harde sprong in de meting) zo'n 100 px. Normaal is de mediaan van je laatste 15 sprongen.",
     "fall_ms": 2200,
     "_fall_comment": "Flap: stop je met springen, dan zakt de raaf: eerst rustig, steeds iets sneller. Kort stoppen kost een beetje hoogte, echt stoppen brengt hem in zoveel ms van het midden naar de grond. Springen vangt hem weer op.",
-    "response_ms": 150,
-    "_response_comment": "Zo lang doet de raaf erover om naar zijn nieuwe hoogte te vliegen. Korter is directer maar schokkeriger.",
+    "response_ms": 100,
+    "_response_comment": "Zo lang doet de raaf erover om naar zijn nieuwe hoogte te vliegen. Korter is directer maar schokkeriger. Was 150; 100 voelt directer en bleef in de tests schokvrij.",
     "warmup_jumps": 5,
     "_warmup_jumps_comment": "Zoveel sprongen meet het spel bij een nieuwe speler om te weten wat 'normaal' is. De eerste telt niet mee, dat is een aanloopje.",
     "warmup_timeout_ms": 20000,
@@ -60,8 +60,8 @@
     "_restart_delay_comment": "Wachttijd na game over. Wie doorspringt begint daarna vanzelf opnieuw, dus lang genoeg om je score te zien."
   },
   "display": {
-    "theme": "ravenstein-dag",
-    "_theme_options": "ravenstein-dag (raaf boven het zonnige vestingstadje) | ravenstein (hetzelfde stadje in silhouet, avondlicht) | klassiek (geel vogeltje, groene pijpen)",
+    "theme": "arcade",
+    "_theme_options": "arcade (pixel art: de raaf met rode sjaal langs de Maas bij Ravenstein; hoe verder je komt, hoe later het wordt, tot de nacht met sterren) | ravenstein-dag (raaf boven het zonnige vestingstadje) | ravenstein (hetzelfde stadje in silhouet, avondlicht) | klassiek (geel vogeltje, groene pijpen)",
     "fullscreen": true,
     "width": 1280,
     "height": 720,
@@ -73,7 +73,11 @@
   },
   "sound": {
     "enabled": true,
-    "style": "trampoline",
-    "_style_options": "trampoline (boing, zoals je van een trampoline verwacht) | piep (nette korte piepjes)"
+    "style": "arcade",
+    "_style_options": "arcade (chiptune: een fluitje omhoog of omlaag per sprong, muntjes, 3-2-1-GO en bonk, oh-oh bij game over) | trampoline (boing, zoals je van een trampoline verwacht) | piep (nette korte piepjes)",
+    "music": true,
+    "_music_comment": "Achtergrondmuziek tijdens het spelen, alleen bij style arcade. Speelt niet in het beginscherm.",
+    "music_volume": 0.2,
+    "_music_volume_comment": "0 tot 1. Zachter dan de geluidjes, zodat je je sprongen blijft horen."
   }
 }
