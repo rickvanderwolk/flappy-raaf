@@ -32,7 +32,7 @@ DEFAULTS = {
         "warmup_jumps": 5,
         "warmup_timeout_ms": 20000,
         "default_reference_cm": 12,
-        "response_ms": 150,
+        "response_ms": 100,
         "same_player_ms": 5000,
     },
     "game": {

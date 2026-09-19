@@ -76,6 +76,24 @@ LIFT_MAX = 2.0
 # Lager dan dit is geen sprong maar een wiebel
 MIN_HEIGHT_CM = 3.0
 
+# Een voorschot bij het loskomen. Hoe hoog je gaat weten we pas zeker als je
+# landt, een hele vlucht later: bij een harde sprong ging de raaf pas ~350 ms
+# na je afzet omhoog, als jij alweer neerkwam. Maar hoe snel het doek je
+# lanceert, zegt het al grof: op de mini-trampoline gemeten meestal 30%
+# ernaast. Te grof om op te sturen, wel genoeg om te zien of een sprong
+# duidelijk hoger wordt. Vanaf 1,3 keer je normale afzetsnelheid gaat de raaf
+# alvast omhoog, met de helft van wat de voorspelling zou opleveren; bij het
+# landen wordt het precies. In een meting van 42 sprongen gebeurde dat bij 7
+# van de 12 hoge sprongen, en bij geen van de 16 gewone.
+#
+# Alleen omhoog. Een voorschot omlaag ving in dezelfde meting ook de lage
+# sprongen, maar in de simulatie gaf een verkeerd gemeten afzet (0,3 keer
+# normaal bij een gewone sprong) om de paar tientallen sprongen een dip die
+# nergens op sloeg. En een lage sprong landt toch al snel.
+EARLY_UP = 1.3
+EARLY_SHARE = 0.5
+EARLY_MAX_UP_PX = 80.0
+
 # Klaar met meten als je laatste drie sprongen hooguit zoveel keer van elkaar
 # verschillen
 WARMUP_STEADY = 1.2
@@ -99,7 +117,9 @@ BACK_TO_MENU_S = 30.0
 # ver weg, dus het spel hoeft er niet voor stil te staan.
 COUNT_STEP_S = 0.65
 
-# Zoveel keer je normale sprong is een superprong: dat verdient een juichkreet
+# Zoveel keer je normale sprong is een superprong: dat verdient een juichkreet.
+# Die komt al bij het loskomen als het voorschot een duidelijk hardere afzet
+# zag, want dan gaat de raaf ook al omhoog; anders bij het landen.
 SUPER_JUMP = 1.6
 CHEER_EVERY_S = 2.5
 CHEERS = ["HOGER!", "WOEHOE!", "HOPPA!", "JAAA!", "LEKKER!"]
@@ -259,6 +279,8 @@ class FlappyGame:
         self.last_height = None        # laatst gemeten sprong, cm
         self.reference = None          # je normale sprong, cm
         self._normal = deque(maxlen=NORMAL_OVER_JUMPS)
+        self._normal_speed = deque(maxlen=NORMAL_OVER_JUMPS)   # en je afzetsnelheid, cm/s
+        self._cheered = False          # deze sprong werd al bij het loskomen gevierd
         # De raaf hangt op float_y, die soepel naar base_y schuift, en maakt
         # daarbovenop bij elke sprong een wipje.
         self.last_climb = None         # hoeveel px de laatste sprong opleverde
@@ -271,7 +293,7 @@ class FlappyGame:
         self._intervals = deque(maxlen=3)
         self._last_bottom = None
         self._falling = True
-        self._takeoff = None           # (loskomen, base_y toen) van de sprong in de lucht
+        self._takeoff = None           # (loskomen, base_y toen, voorschot px) van de sprong in de lucht
         self._free_since = None        # sinds wanneer het doek vrij hangt
         self._left_after_death = False
         self.run_best_height = 0.0
@@ -279,6 +301,7 @@ class FlappyGame:
         self.reported_problem = None
         self.pipes = []
         self._warmup_heights = []
+        self._warmup_speeds = []
         self._warmup_started = 0.0
 
         # alles wat het leuk maakt om naar te kijken
@@ -310,9 +333,11 @@ class FlappyGame:
             # er niets gebeurt, terwijl het spel op een ander bureaublad draait.
             os.environ.setdefault("SDL_VIDEO_MAC_FULLSCREEN_SPACES", "0")
         # Voor pygame.init(): die opent de mixer anders al in stereo op 44,1 kHz.
-        # Zonder mixer (of geluidskaart) speelt het spel gewoon stil.
+        # Een kleine buffer (256 samples, 12 ms) zodat het fluitje klinkt als
+        # je springt, niet een tel later. Zonder mixer (of geluidskaart) speelt
+        # het spel gewoon stil.
         try:
-            pygame.mixer.pre_init(RATE, -16, 1, 512)
+            pygame.mixer.pre_init(RATE, -16, 1, 256)
         except (AttributeError, NotImplementedError, pygame.error):
             pass
         pygame.init()
@@ -414,6 +439,7 @@ class FlappyGame:
         self.pipes = []
         self.base_y = level_to_y(0.5)
         self._warmup_heights = []
+        self._warmup_speeds = []
         self._warmup_started = now
         self.state = "warmup"
 
@@ -437,6 +463,8 @@ class FlappyGame:
         heights = self._warmup_heights[-3:]
         self._normal.clear()
         self._normal.extend(heights)
+        self._normal_speed.clear()
+        self._normal_speed.extend(v for v in self._warmup_speeds[-3:] if v)
         if heights:
             self.reference = median(heights)
             self.set_toast("jouw normale sprong: %d cm" % round(self.reference), 2.5)
@@ -529,26 +557,48 @@ class FlappyGame:
             # stilstaan. Dan nu het wipje, zodat je hem meteen opvangt.
             self.hop(now, now + self.period)
         if self.state == "playing":
-            self._takeoff = (takeoff.t, self.base_y)
+            early = self.early_climb(takeoff)
+            self._takeoff = (takeoff.t, self.base_y, early)
+            # het feestje nu al, terwijl je de lucht in gaat
+            self._cheered = early > 0
+            if self._cheered:
+                self.celebrate(now)
+
+    def early_climb(self, takeoff):
+        """Het voorschot in px, uit hoe snel het doek je lanceerde.
+
+        Alleen als de sprong duidelijk hoger wordt dan normaal, zie EARLY_UP.
+        Met een voorspelde hoogte van (snelheid / normaal)^2 keer je normale
+        sprong: h = v^2 / 2g.
+        """
+        if takeoff.from_standing or not takeoff.speed or len(self._normal_speed) < 3:
+            return 0.0
+        ratio = takeoff.speed / median(self._normal_speed)
+        if ratio < EARLY_UP:
+            return 0.0
+        guess = EARLY_SHARE * self.climb(self.reference * ratio ** 2)
+        return max(0.0, min(EARLY_MAX_UP_PX, guess))
 
     def lift(self):
-        """Hang je langer in de lucht dan normaal, dan stijgt de raaf al mee.
+        """De raaf gaat al mee terwijl je in de lucht hangt.
 
-        Hoe hoog je gaat is pas bekend als je landt. Maar wie na een normale
-        vluchttijd nog in de lucht is, springt hoger dan normaal: minstens
-        g/8 * t^2. Dat stuk krijgt de raaf meteen. Duurt het langer dan een
-        echte sprong kan, dan is het een meetfout, en gaat hij terug naar waar
-        hij bij het loskomen was.
+        Hoe hoog je gaat is pas zeker als je landt. Maar er is een voorschot
+        uit je afzetsnelheid (zie early_climb), en wie na een normale
+        vluchttijd nog in de lucht is, springt sowieso hoger dan normaal:
+        minstens g/8 * t^2. Van die twee krijgt de raaf meteen het meeste.
+        Duurt het langer dan een echte sprong kan, dan is het een meetfout, en
+        gaat hij terug naar waar hij bij het loskomen was.
         """
         flight = self.tracker.in_flight()
         if flight is None or self._takeoff is None or flight[0] != self._takeoff[0]:
             return
+        start, early = self._takeoff[1], self._takeoff[2]
         at_least = G * flight[1] ** 2 / 8.0
         if at_least > IMPLAUSIBLE * self.reference:
-            self.set_base(self._takeoff[1])
+            self.set_base(start)
             return
-        credit = self.climb(min(at_least, LIFT_MAX * self.reference))
-        self.set_base(self._takeoff[1] - max(0.0, credit))
+        airtime = self.climb(min(at_least, LIFT_MAX * self.reference))
+        self.set_base(start - max(early, airtime, 0.0))
 
     def on_flight(self, flight):
         """Je bent geland: nu weten we precies hoe hoog de sprong was."""
@@ -568,6 +618,7 @@ class FlappyGame:
             # een sprong vanuit stilstaan is een aanloopje, geen normale sprong
             if flight.height >= MIN_HEIGHT_CM and not flight.from_standing:
                 self._warmup_heights.append(flight.height)
+                self._warmup_speeds.append(flight.speed)
                 # elke gemeten sprong een toon hoger
                 self.sounds.warmup_note(len(self._warmup_heights) - 1)
             else:
@@ -579,24 +630,33 @@ class FlappyGame:
             self.jump_feedback(flight, now)
 
     def jump_feedback(self, flight, now):
-        """Hoor (en soms zie) je hoe je sprong was: lager, gewoon, hoger of super."""
+        """Hoor (en soms zie) je hoe je sprong was: lager, gewoon, hoger of super.
+
+        Werd de sprong bij het loskomen al gevierd, dan niet nog een keer.
+        """
+        cheered, self._cheered = self._cheered, False
+        if cheered and self.last_climb > 0:
+            return
         if self.last_ratio >= SUPER_JUMP and not flight.from_standing and self.last_climb > 0:
-            self.sounds.play("jump_super")
-            for _ in range(8):
-                self.particles.append(Particle(
-                    BIRD_X + FX.uniform(-30, 30), self.bird_y + FX.uniform(-20, 30),
-                    FX.uniform(-60, 60), FX.uniform(40, 140),
-                    FX.uniform(0.3, 0.55), FX.choice([(255, 208, 64), (255, 255, 255)])))
-            if now - self.last_cheer > CHEER_EVERY_S:
-                self.last_cheer = now
-                self.float_text(FX.choice(CHEERS), BIRD_X + 150, self.bird_y - 70,
-                                self.theme.gold)
+            self.celebrate(now)
         elif self.last_climb > 0:
             self.sounds.play("jump_high")
         elif self.last_climb < 0:
             self.sounds.play("jump_low")
         else:
             self.sounds.play("jump")
+
+    def celebrate(self, now):
+        """Een superprong: een lang fluitje omhoog, sterretjes en een juichkreet."""
+        self.sounds.play("jump_super")
+        for _ in range(8):
+            self.particles.append(Particle(
+                BIRD_X + FX.uniform(-30, 30), self.bird_y + FX.uniform(-20, 30),
+                FX.uniform(-60, 60), FX.uniform(40, 140),
+                FX.uniform(0.3, 0.55), FX.choice([(255, 208, 64), (255, 255, 255)])))
+        if now - self.last_cheer > CHEER_EVERY_S:
+            self.last_cheer = now
+            self.float_text(FX.choice(CHEERS), BIRD_X + 150, self.bird_y - 70, self.theme.gold)
 
     def steer(self, flight):
         """Geland: de raaf schuift met hoe hoog deze sprong was, t.o.v. je normale sprong.
@@ -622,6 +682,8 @@ class FlappyGame:
         if flight.height >= MIN_HEIGHT_CM and not flight.from_standing:
             self._normal.append(flight.height)
             self.reference = median(self._normal)
+            if flight.speed:
+                self._normal_speed.append(flight.speed)
 
     def set_base(self, y):
         # niet hoger dan dat het wipje nog onder de bovenkant past

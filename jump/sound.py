@@ -463,7 +463,7 @@ class Sounds:
             import pygame
 
             if not pygame.mixer.get_init():
-                pygame.mixer.init(frequency=RATE, size=-16, channels=1, buffer=512)
+                pygame.mixer.init(frequency=RATE, size=-16, channels=1, buffer=256)
             # Wat we echt kregen: pygame.init() opent de mixer al in stereo op
             # 44,1 kHz, en daar moeten de samples dan ook zo uitzien. Anders
             # speelt alles twee keer zo snel af, een octaaf te hoog.
@@ -595,7 +595,7 @@ class Sounds:
 def _demo():
     import pygame
 
-    pygame.mixer.pre_init(RATE, -16, 1, 512)
+    pygame.mixer.pre_init(RATE, -16, 1, 256)
     pygame.init()
     started = time.time()
     sounds = Sounds(style=sys.argv[1] if len(sys.argv) > 1 else "arcade")

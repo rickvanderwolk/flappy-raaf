@@ -685,6 +685,36 @@ class GameControlTest(GameTestBase):
             self.assertGreater(al, 0.1 * totaal)
             self.assertLessEqual(al, totaal + 1.0)
 
+    def test_harde_afzet_geeft_een_voorschot(self):
+        """Wie duidelijk harder afzet, ziet de raaf al omhoog gaan bij het
+        loskomen, niet pas als hij landt, een hele vlucht later."""
+        spel, sim = self.warm()
+        sim.target_height = spel.reference * 2.5
+        vroeg = []
+
+        def kijk(s):
+            flight = s.tracker.in_flight()
+            # in het eerste tiende van de vlucht zegt de vluchttijd nog niets
+            if flight and s._takeoff and flight[0] == s._takeoff[0] and flight[1] < 0.1:
+                vroeg.append(s._takeoff[1] - s.base_y)
+        self.play(spel, sim, 4.0, watch=kijk)
+        self.assertGreater(max(vroeg), 20, "geen voorschot bij een harde afzet")
+        self.assertLessEqual(max(vroeg), flappy.EARLY_MAX_UP_PX + 0.5)
+
+    def test_gewone_sprongen_krijgen_geen_voorschot(self):
+        """Je sprong varieert uit zichzelf; daar mag de raaf niet van op en neer."""
+        spel, sim = self.warm()
+        voorschotten = []
+        early = spel.early_climb
+
+        def onthoud(takeoff):
+            voorschotten.append(early(takeoff))
+            return voorschotten[-1]
+        spel.early_climb = onthoud
+        self.play(spel, sim, 20.0)
+        self.assertGreater(len(voorschotten), 20)
+        self.assertLessEqual(sum(1 for v in voorschotten if v), 1)
+
     def test_reageert_binnen_een_sprong(self):
         """De klacht: hoger springen deed weinig, en pas een sprong later."""
         spel, (loskomen, landen, _), verloop = self.een_harde_sprong()
@@ -1040,6 +1070,36 @@ class FeedbackTest(GameTestBase):
         sim.target_height = spel.reference * 0.6
         self.play(spel, sim, 2.0)
         self.assertIn("jump_low", spel.sounds.played)
+
+    def test_juichen_al_bij_het_loskomen(self):
+        """Bij een duidelijk hardere afzet komt het feestje (fluitje, sterretjes,
+        juichkreet) als je de lucht in gaat, en bij het landen niet nog een keer."""
+        spel, sim = self.warm()
+        gehoord, afzetten = [], []
+        spel.sounds.play = lambda name: gehoord.append((spel.clock_now, name))
+        on_takeoff = spel.on_takeoff
+
+        def bij_loskomen(takeoff):
+            on_takeoff(takeoff)
+            afzetten.append((spel.clock_now, spel._takeoff[2] if spel._takeoff else 0.0))
+        spel.on_takeoff = bij_loskomen
+        kreten = []
+        sim.target_height = spel.reference * 2.5
+        self.play(spel, sim, 4.0, watch=lambda s: kreten.extend(f[3] for f in s.floaters))
+        met_voorschot = [t for t, early in afzetten if early > 0]
+        self.assertTrue(met_voorschot, "geen enkel voorschot")
+        for t in met_voorschot:
+            # het feestje klonk bij het loskomen...
+            self.assertIn((t, "jump_super"), gehoord)
+            # ...en niet nog eens tot de volgende afzet
+            volgende = min([u for u, _ in afzetten if u > t] or [spel.clock_now])
+            dubbel = [n for u, n in gehoord if t < u < volgende and n in ("jump_super", "jump_high")]
+            self.assertEqual(dubbel, [])
+        # een juichkreet, maar niet bij elke sprong
+        kreten = sorted(set(kreten))
+        self.assertTrue(kreten)
+        for a, b in zip(kreten, kreten[1:]):
+            self.assertGreaterEqual(b - a, flappy.CHEER_EVERY_S - 1e-6)
 
     def test_geraakt_is_bonk_en_muziek_uit(self):
         spel, sim = self.warm()

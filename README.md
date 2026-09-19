@@ -101,8 +101,21 @@ op een paar procent, op onze mini-trampoline niet: daar ging het doek bij
 normaal springen 13 à 16 cm diep en bij hard springen 16 à 17 cm. De extra
 hoogte kwam uit de benen, niet uit het doek. Vier gelijke sprongen van 9 cm
 werden voorspeld als 12, 13, 16 en 15 cm, en de raaf schoot mee op en neer.
-Wat misschien wel kan: de snelheid waarmee het doek je lanceert. Die laat de
-monitor zien (zie [Eerste test](#eerste-test)), het spel gebruikt hem nog niet.
+Wat wel kan: de snelheid waarmee het doek je lanceert.
+
+**Het voorschot.** Omdat de hoogte pas bij het landen vaststaat, ging de raaf
+bij een harde sprong pas ~350 ms na je afzet omhoog, als jij alweer
+neerkwam. Nu kijkt het spel al bij het loskomen naar je afzetsnelheid. Die
+zit er op de mini-trampoline meestal 30% naast: te grof om op te sturen,
+maar genoeg om een duidelijk hogere sprong te herkennen. Vanaf 1,3 keer je
+normale afzetsnelheid gaat de raaf meteen een stuk omhoog, met het fluitje,
+de sterretjes en de juichkreet; bij het landen wordt het precies. In een meting van 42
+sprongen gebeurde dat bij 7 van de 12 hoge sprongen, en bij geen van de 16
+gewone. In de simulatie is de raaf bij een duidelijk hoge sprong nu 50 ms na
+het loskomen 20 px hoger, tegen 410 ms eerst.
+
+Alleen omhoog: een voorschot omlaag gaf af en toe een dip bij een verkeerd
+gemeten afzet, en een lage sprong landt toch al snel.
 
 ### Waarom niet meer op ritme
 
@@ -134,7 +147,7 @@ geluidsbestanden.
 | gewoon springen | een zacht "boing", en de raaf veert mee: eerst plat, dan lang |
 | hoger springen | een fluitje omhoog |
 | lager springen | een fluitje omlaag |
-| veel hoger (1,6 keer je normale sprong) | een lang fluitje, sterretjes en een juichkreet: HOGER!, WOEHOE!, HOPPA! |
+| veel hoger | een lang fluitje, sterretjes en een juichkreet: HOGER!, WOEHOE!, HOPPA!. Al bij het loskomen als het spel aan je afzet ziet dat hij duidelijk harder is, anders bij het landen (vanaf 1,6 keer je normale sprong) |
 | door een gat | het muntje uit de speelhal en de raaf kijkt blij; elke tien punten een loopje en een compliment |
 | op het nippertje | een zucht van opluchting en "OEF!" |
 | geraakt | "bonk", "oh-oh" en een treurig trombonetje. Het beeld wiebelt even, een paar veertjes dwarrelen, en de raaf stuitert op de kade en blijft duizelig zitten, met sterretjes rond zijn kop. "OEPS!" zegt hij (of AU!, OEI!), en dan GAME OVER |
@@ -269,9 +282,10 @@ en per sprong verschijnt een regel:
 
 Achteraan staat hoe snel het doek vlak voor het loskomen omhoog kwam, en welke
 hoogte dat voorspelt (`afzet 203 cm/s -> 21 cm`). Met die snelheid ga je de
-lucht in, dus als die voorspelling klopt, kan de raaf al bij het loskomen
-reageren in plaats van pas als je langer in de lucht hangt dan normaal. Het
-spel gebruikt hem nog niet: eerst meten of hij op jouw trampoline klopt.
+lucht in; het spel gebruikt hem voor [het voorschot](#het-trucje) bij een
+duidelijk hogere sprong. Zit de voorspelling op jouw trampoline er veel
+verder naast dan 30%, dan kan de raaf af en toe even omhoog en weer terug
+gaan; zeg het dan, dan stellen we de grens bij.
 
 Stop je met Ctrl-C, dan krijg je een samenvatting: hoe hoog je meestal sprong
 en hoeveel de voorspelling uit de afzetsnelheid ernaast zat.
@@ -459,6 +473,7 @@ draait zonder Pi en zonder sensor.
 | muziek te hard of te zacht | `sound.music_volume`; of `sound.music` op `false` |
 | menu hapert de eerste seconden na een update | de muziek wordt dan eenmalig uitgerekend; daarna staat hij in `~/.cache/flappy-raaf` |
 | spel schokt | `display.fps` naar 30 |
+| raaf voelt traag, ook al klopt alles | zet de tv in **spelmodus** (game mode): zonder kan een tv 50 à 100 ms achterlopen, meer dan de hele sensor bij elkaar |
 
 Op de Pi installeert `setup.sh` pygame bewust uit apt in plaats van uit pip,
 en controleert daarna of `kmsdrm` echt opent. De pip-wheel levert zijn eigen
