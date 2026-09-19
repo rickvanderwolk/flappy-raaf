@@ -245,17 +245,34 @@ class SimulatedSensor(Sensor):
 
     Het doek is een veer: tijdens contact beweeg je als een massa aan een veer
     rond je evenwichtsdiepte, in de lucht val je vrij. Een mens past zijn
-    spronghoogte niet in een keer aan, dus elke sprong gaat maar halverwege
-    naar de gewenste hoogte.
+    spronghoogte niet in een keer aan: elke sprong gaat een deel (adapt) van
+    de weg naar de gewenste hoogte, en geen twee sprongen zijn precies even
+    hoog (spread: 0.2 is 20% heen of terug).
+
+    Standaard een volwassene op een tuintrampoline. mini() geeft de
+    mini-trampoline uit de meting: sensor 28 cm onder het doek, 11 cm hoog
+    springen drukt het doek 14 cm in, een normale sprong varieert 9 tot 14 cm,
+    en van normaal naar hard ging in een of twee sprongen (11 naar 21 cm).
     """
 
     name = "simulatie"
     REST = 70.0        # cm van sensor tot doek
     SPRING = 0.05      # c uit h + A = c * A^2: een volwassene op een tuintrampoline
 
+    @classmethod
+    def mini(cls, **kwargs):
+        kwargs.setdefault("spread", 0.2)
+        kwargs.setdefault("adapt", 0.7)
+        sim = cls(**kwargs)
+        sim.REST, sim.SPRING = 28.0, 0.128
+        sim.target_height = 11.0
+        return sim
+
     def __init__(self, source="pygame", sample_rate_hz=30, noise_cm=0.3,
-                 miss_rate=0.02, seed=None):
+                 miss_rate=0.02, seed=None, spread=0.08, adapt=0.5):
         super().__init__()
+        self.spread = float(spread)
+        self.adapt = float(adapt)
         self.source = source
         self.sample_rate_hz = int(sample_rate_hz)
         self.noise_cm = float(noise_cm)
@@ -339,8 +356,9 @@ class SimulatedSensor(Sensor):
             self._phase_t -= self._flight_s
             self.flights.append((self._takeoff_at, self._clock - self._phase_t, self.height))
             if self.jumping:
-                self.height += 0.5 * (self.target_height - self.height)
-                self.height = max(1.0, self.height * (1.0 + self.random.uniform(-0.08, 0.08)))
+                self.height += self.adapt * (self.target_height - self.height)
+                self.height = max(1.0, self.height * (1.0 + self.random.uniform(-self.spread,
+                                                                                  self.spread)))
                 elapsed = self._phase_t
                 self._start_contact()
                 self._phase_t = elapsed

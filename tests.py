@@ -13,9 +13,8 @@ import types
 import unittest
 from unittest import mock
 
-from jump.bounce import G, Bounce, BounceTracker, Flight, Sample
+from jump.bounce import G, Bounce, BounceTracker, Flight, Sample, Takeoff, median
 from jump.config import Config
-from jump.height import JumpModel, median
 from jump.sensors import SimulatedSensor, UltrasonicSensor, create_sensor
 
 try:
@@ -148,17 +147,20 @@ class BounceTrackerTest(unittest.TestCase):
 
     def test_sensor_verschuift_veel(self):
         """Rust komt 8 cm dichterbij, en er springt niemand: dan lijkt het doek
-        bezet. Binnen de tien seconden waarover de rust bepaald wordt, moet hij
-        dat zelf rechtzetten."""
+        bezet door iemand die stilstaat. Wie stilstaat telt niet mee voor de
+        rust (anders wordt de volgende speler verkeerd gemeten), maar na een
+        halve minuut is het geen mens meer, en moet hij het zelf rechtzetten."""
         tracker = BounceTracker()
         tracker.feed(rust(3))
         tracker.feed(rust(10, afstand=62.0, start=3.0))
+        self.assertTrue(tracker.on_mat, "de eerste tien seconden: iemand die stilstaat")
+        tracker.feed(rust(35, afstand=62.0, start=13.0))
         self.assertFalse(tracker.on_mat)
         self.assertAlmostEqual(tracker.baseline, 62.0, delta=1.0)
         sim = SimulatedSensor(seed=2)
         sim.REST = 62.0
         sim.toggle()
-        gezien = flights(tracker.feed(sim.samples(15.0, start=13.0)))
+        gezien = flights(tracker.feed(sim.samples(15.0, start=48.0)))
         self.assertGreaterEqual(len(gezien), len(sim.flights) - 2)
 
     def test_losse_uitschieter_is_geen_landing(self):
@@ -242,54 +244,60 @@ class BounceTrackerTest(unittest.TestCase):
         self.assertAlmostEqual(median(verhouding), 1.1, delta=0.15)
         self.assertGreater(min(verhouding[2:]), 0.75)
 
+    def test_stilstaan_wordt_gezien_springen_niet(self):
+        """Ook op een stug mini-doek, waar wie stilstaat het doek maar net
+        verder indrukt dan contact_cm."""
+        sim = SimulatedSensor.mini(seed=1)
+        tracker = BounceTracker()
+        tracker.feed(sim.samples(2.0))
 
-class JumpModelTest(unittest.TestCase):
-    def sprong(self, depth, spring=0.05):
-        height = spring * depth ** 2 - depth
-        return Flight(0.0, (8.0 * height / G) ** 0.5, depth)
+        def stil(seconds):
+            uit = []
+            for sample in sim.samples(seconds):
+                tracker.feed([sample])
+                uit.append(tracker.standing)
+            return uit
+        sim.toggle()
+        tijdens = stil(10.0)
+        sim.toggle()
+        na = stil(4.0)
+        self.assertFalse(any(tijdens))
+        self.assertTrue(all(na[-60:]), "de laatste twee seconden staat hij stil")
 
-    def test_zonder_sprongen_geen_voorspelling(self):
-        self.assertIsNone(JumpModel().predict(30.0))
+    def test_afzet_vanuit_stilstaan(self):
+        """De eerste sprong vanuit stilstaan is een aanloopje. Weet het spel
+        dat, dan laat het de raaf daar niet van zakken."""
+        sim = SimulatedSensor.mini(seed=2)
+        samples = sim.samples(1.0)
+        sim._phase = "staan"
+        samples += sim.samples(3.0)
+        sim.toggle()
+        samples += sim.samples(5.0)
+        events = BounceTracker().feed(samples)
+        loskomen = [e for e in events if isinstance(e, Takeoff)]
+        sprongen = flights(events)
+        self.assertTrue(loskomen[0].from_standing)
+        self.assertFalse(any(e.from_standing for e in loskomen[1:]))
+        self.assertTrue(sprongen[0].from_standing)
+        # een diepste punt is alleen een afzet als je uit de lucht kwam
+        for bodem in (e for e in events if isinstance(e, Bounce)):
+            self.assertEqual(bodem.from_air, bodem.t > sprongen[0].landing)
 
-    def test_leert_hoe_het_doek_op_jou_reageert(self):
-        model = JumpModel()
-        for depth in (35, 40, 38):
-            model.learn(self.sprong(depth))
-        self.assertAlmostEqual(model.predict(50.0), 0.05 * 50 ** 2 - 50, delta=0.5)
-
-    def test_zwaarder_is_dieper_voor_dezelfde_sprong(self):
-        """Twee keer zo zwaar is een halve c. Voor 40 cm hoog duwt de een het doek
-        30 cm in en de ander 46; allebei moeten ze 40 cm voorspeld krijgen."""
-        licht, zwaar = JumpModel(), JumpModel()
-        for depth in (26, 30, 34):
-            licht.learn(self.sprong(depth, spring=0.08))
-            zwaar.learn(self.sprong(depth + 16, spring=0.04))
-
-        def diepte(spring, hoogte=40.0):
-            return (1 + (1 + 4 * spring * hoogte) ** 0.5) / (2 * spring)
-        self.assertAlmostEqual(licht.predict(diepte(0.08)), 40.0, delta=0.5)
-        self.assertAlmostEqual(zwaar.predict(diepte(0.04)), 40.0, delta=0.5)
-        self.assertGreater(diepte(0.04), diepte(0.08) + 10)
-
-    def test_hoogte_is_een_verhouding(self):
-        model = JumpModel(height_range=2.0)
-        model.reference = 30.0
-        self.assertAlmostEqual(model.level(30.0), 0.5)
-        self.assertAlmostEqual(model.level(60.0), 1.0)
-        self.assertAlmostEqual(model.level(15.0), 0.0)
-        self.assertEqual(model.level(500.0), 1.0)
-        self.assertEqual(model.level(1.0), 0.0)
-        kind = JumpModel(height_range=2.0)
-        kind.reference = 12.0
-        self.assertAlmostEqual(kind.level(24.0), model.level(60.0))
-
-    def test_nieuwe_speler_begint_blanco(self):
-        model = JumpModel()
-        model.reference = 30.0
-        model.learn(self.sprong(40))
-        model.forget()
-        self.assertIsNone(model.reference)
-        self.assertIsNone(model.predict(40))
+    def test_lang_stilstaan_verschuift_de_rust_niet(self):
+        """Wie een tijd stilstaat en dan gaat springen, werd verkeerd gemeten:
+        na acht seconden was stilstaan de rust geworden. Het meten van een
+        nieuwe speler ging dan 30 tot 80% mis."""
+        sim = SimulatedSensor.mini(seed=3)
+        samples = sim.samples(2.0)
+        sim._phase = "staan"
+        samples += sim.samples(15.0)
+        sim.toggle()
+        samples += sim.samples(8.0)
+        tracker = BounceTracker()
+        gezien = flights(tracker.feed(samples))
+        self.assertAlmostEqual(tracker.baseline, sim.REST, delta=1.0)
+        self.assertAlmostEqual(median([f.height for f in gezien[2:]]),
+                               median([f[2] for f in sim.flights[2:]]), delta=2.0)
 
 
 class SimulatorTest(unittest.TestCase):
@@ -297,22 +305,6 @@ class SimulatorTest(unittest.TestCase):
         sim, _ = springer(45)
         sim.samples(15.0)
         self.assertAlmostEqual(median([f[2] for f in sim.flights[-6:]]), 45.0, delta=7.0)
-
-    def test_voorspelling_klopt_in_de_simulatie(self):
-        """De simulatie volgt precies het veermodel, dus hier moet het kloppen.
-        Op een echte trampoline laat monitor.py zien hoe goed het gaat."""
-        sim, samples = springer(30)
-        samples += sim.samples(25.0)
-        model, voorspeld, fouten = JumpModel(), None, []
-        for event in BounceTracker().feed(samples):
-            if isinstance(event, Bounce):
-                voorspeld = model.predict(event.depth)
-                continue
-            if voorspeld is not None:
-                fouten.append(abs(voorspeld - event.height) / event.height)
-            model.learn(event)
-            voorspeld = None
-        self.assertLess(median(fouten[2:]), 0.08)
 
 
 class UltrasonicPingTest(unittest.TestCase):
@@ -399,6 +391,9 @@ class UltrasonicPingTest(unittest.TestCase):
 
 
 class GameTestBase(unittest.TestCase):
+    """Speltests op de gesimuleerde mini-trampoline uit de meting: normaal
+    11 cm springen, 9 tot 14 cm per sprong."""
+
     @classmethod
     def setUpClass(cls):
         import os
@@ -420,7 +415,7 @@ class GameTestBase(unittest.TestCase):
         config.set("sound.enabled", False, persist=False)
         for key, value in control.items():
             config.set("control." + key, value, persist=False)
-        sim = SimulatedSensor(seed=seed)
+        sim = SimulatedSensor.mini(seed=seed)
         spel = flappy.FlappyGame(config, sim, make_tracker(config))
         spel.setup_display()
         spel.clock_now = 1000.0
@@ -443,10 +438,7 @@ class GameTestBase(unittest.TestCase):
                 klaar = [s for s in pending if s.t <= spel.clock_now]
                 pending = pending[len(klaar):]
                 for event in spel.tracker.feed(klaar):
-                    if isinstance(event, Flight):
-                        spel.on_flight(event)
-                    else:
-                        spel.on_bounce(event)
+                    spel.on_event(event)
                 opgespaard += frame
                 while opgespaard >= stap - 1e-9:
                     if not pipes:
@@ -457,7 +449,15 @@ class GameTestBase(unittest.TestCase):
                     watch(spel)
         spel._test_pending = pending
 
-    def warm(self, target=30.0, **control):
+    def play_until(self, spel, sim, done, limit=10.0, watch=None):
+        """In kleine stapjes tot done(spel, sim), om iets op het goede moment te doen."""
+        gespeeld = 0.0
+        while not done(spel, sim):
+            self.assertLess(gespeeld, limit)
+            self.play(spel, sim, 0.02, watch=watch)
+            gespeeld += 0.02
+
+    def warm(self, target=11.0, **control):
         spel, sim = self.game(**control)
         sim.target_height = target
         self.play(spel, sim, 2.0)
@@ -467,27 +467,28 @@ class GameTestBase(unittest.TestCase):
         return spel, sim
 
 
-class SharedControl:
-    """Wat voor allebei de besturingen geldt. Zelf geen TestCase: de twee
-    klassen hieronder draaien dit elk met hun eigen control.mode."""
+@unittest.skipUnless(flappy, "pygame niet geinstalleerd")
+class GameControlTest(GameTestBase):
+    """Elke sprong een wipje, hoger springen is stijgen, lager springen is
+    zakken, en wie ophoudt zakt rustig."""
 
     def niveau(self, spel):
         return flappy.y_to_level(spel.bird_y)
 
-    def test_nieuwe_speler_wordt_eerst_gemeten(self):
-        spel, sim = self.warm(target=30.0)
-        self.assertAlmostEqual(spel.model.reference, 30.0, delta=6.0)
+    def hoogte(self, spel):
+        """Waar de raaf na deze sprong uitkomt, zonder het wipje."""
+        return flappy.y_to_level(spel.base_y)
 
-    def test_ophouden_is_neerstorten(self):
-        spel, sim = self.warm()
-        sim.toggle()
-        self.play(spel, sim, 6.0)
-        self.assertEqual(spel.state, "dead")
+    # -- spelers en beurten ------------------------------------------------
+
+    def test_nieuwe_speler_wordt_eerst_gemeten(self):
+        spel, sim = self.warm(target=11.0)
+        self.assertAlmostEqual(spel.reference, 11.0, delta=2.5)
 
     def test_je_gaat_niet_dood_tijdens_het_meten(self):
         spel, sim = self.game()
         sim.toggle()
-        self.play(spel, sim, 3.0)
+        self.play(spel, sim, 1.5)
         self.assertEqual(spel.state, "warmup")
         sim.toggle()
         self.play(spel, sim, 8.0)
@@ -501,7 +502,7 @@ class SharedControl:
         standen = set()
         self.play(spel, sim, 6.0, watch=lambda s: standen.add(s.state))
         self.assertIn("playing", standen)
-        self.assertIsNotNone(spel.model.reference)
+        self.assertIsNotNone(spel.reference)
 
     def test_doorspringen_na_game_over_hoeft_niet_opnieuw_te_meten(self):
         spel, sim = self.warm()
@@ -509,6 +510,21 @@ class SharedControl:
             spel.die()
         self.play(spel, sim, spel.restart_delay + 2.0)
         self.assertEqual(spel.state, "playing")
+
+    def test_nieuwe_speler_die_snel_opstapt_wordt_gemeten(self):
+        """Na game over stapt de een eraf en de volgende meteen op, nog
+        tijdens het game-over-scherm. Dat is een nieuwe speler: een kind mag
+        niet de afstelling van de volwassene voor hem krijgen."""
+        spel, sim = self.warm()
+        with mock.patch.object(flappy.time, "monotonic", lambda: spel.clock_now):
+            spel.die()
+        sim.toggle()
+        self.play_until(spel, sim, lambda s, m: m._phase in ("neerkomen", "staan"))
+        sim._phase, sim._phase_t = "leeg", 0.0      # eraf
+        self.play(spel, sim, 1.5)
+        sim.toggle()                                 # de volgende erop, springen
+        self.play(spel, sim, 3.0)
+        self.assertEqual(spel.state, "warmup")
 
     def test_nieuwe_speler_na_een_pauze_wordt_opnieuw_gemeten(self):
         spel, sim = self.warm()
@@ -534,29 +550,6 @@ class SharedControl:
         self.play(spel, sim, 2.5)
         self.assertEqual(spel.state, "warmup")
 
-    def speel(self, seed, sturen, seconds=40.0):
-        """Een gesimuleerde speler: springt normaal, of stuurt naar het gat."""
-        import random
-        random.seed(seed)
-        spel, sim = self.warm()
-        ref = spel.model.reference
-        gespeeld = 0.0
-        while spel.state == "playing" and gespeeld < seconds:
-            if sturen:
-                sim.target_height = self.stuur(spel, sim, ref)
-            self.play(spel, sim, 0.25, pipes=True)
-            gespeeld += 0.25
-        return spel.score
-
-    def test_je_moet_sturen(self):
-        """De kern van het spel. Met de afstelling van de oude ritmebesturing
-        haalde gewoon doorspringen zonder te sturen zo'n 20 punten: dan doet
-        je sprong er niet toe. Sturen moet het verschil maken."""
-        doorspringen = [self.speel(seed, sturen=False) for seed in range(3)]
-        sturen = [self.speel(seed, sturen=True) for seed in range(3)]
-        self.assertLess(sum(doorspringen) / 3.0, 5)
-        self.assertGreater(min(sturen), 2 * max(doorspringen))
-
     def test_na_een_tijd_niemand_terug_naar_het_begin(self):
         """Anders ziet de volgende bezoeker de game over van de vorige."""
         spel, sim = self.warm()
@@ -569,38 +562,18 @@ class SharedControl:
         self.play(spel, sim, 3.0)
         self.assertEqual(spel.state, "warmup", "een nieuwe bezoeker wordt opnieuw gemeten")
 
-    def test_zelfde_gedrag_op_30_en_60_fps(self):
-        uitkomst = []
-        for fps in (30, 60):
-            spel, sim = self.game()
-            sim.toggle()
-            self.play(spel, sim, 12.0, fps=fps)
-            sim.target_height = 50.0
-            self.play(spel, sim, 4.0, fps=fps)
-            uitkomst.append(self.niveau(spel))
-        self.assertAlmostEqual(uitkomst[0], uitkomst[1], delta=0.05)
-
-
-@unittest.skipUnless(flappy, "pygame niet geinstalleerd")
-class FlapControlTest(SharedControl, GameTestBase):
-    """Zoals Flappy Bird: elke sprong een wipje, harder springen is stijgen,
-    zachter springen is zakken, en wie ophoudt valt."""
-
-    def test_is_de_standaard(self):
-        spel, sim = self.game()
-        self.assertEqual(spel.mode, "flap")
+    # -- het wipje ---------------------------------------------------------
 
     def test_normaal_springen_blijft_op_hoogte(self):
-        spel, sim = self.warm(target=30.0)
+        spel, sim = self.warm()
         start = spel.base_y
         self.play(spel, sim, 8.0)
-        self.assertAlmostEqual(flappy.y_to_level(spel.base_y), flappy.y_to_level(start),
-                               delta=0.1)
+        self.assertAlmostEqual(self.hoogte(spel), flappy.y_to_level(start), delta=0.15)
 
     def test_hangt_niet_stil(self):
-        """De klacht over de oude besturing: bij gewoon doorspringen hing de
+        """De klacht over de eerste besturing: bij gewoon doorspringen hing de
         raaf stil. Nu wipt hij bij elke sprong zichtbaar mee."""
-        spel, sim = self.warm(target=30.0)
+        spel, sim = self.warm()
         hoogtes = []
         self.play(spel, sim, 4.0, watch=lambda s: hoogtes.append(s.bird_y))
         self.assertGreater(max(hoogtes) - min(hoogtes), 0.8 * spel.flap_px)
@@ -608,14 +581,14 @@ class FlapControlTest(SharedControl, GameTestBase):
     def test_raaf_is_boven_als_jij_boven_bent(self):
         """Het wipje loopt gelijk op met jou: hoog als jij hoog bent, laag
         als jij onderin het doek zit."""
-        spel, sim = self.warm(target=30.0)
+        spel, sim = self.warm()
         start = sim._clock
         gezien = {}
         self.play(spel, sim, 6.0,
-                  watch=lambda s: gezien.setdefault(round(s.clock_now - 1000.0, 3), s.bird_y))
+                  watch=lambda s: gezien.setdefault(round(s.clock_now - 1000.0, 3), s.float_y - s.bird_y))
         tijden = sorted(gezien)
 
-        def raaf_op(t):
+        def wipje_op(t):
             return gezien[min(tijden, key=lambda x: abs(x - t))]
 
         verschil = []
@@ -624,64 +597,98 @@ class FlapControlTest(SharedControl, GameTestBase):
             if loskomen > start + 0.5 and landen < sim._clock - 0.5:
                 onderin = (vorige[1] + loskomen) / 2.0     # midden van het contact
                 bovenin = (loskomen + landen) / 2.0
-                # hoger in beeld is een kleinere y
-                verschil.append(raaf_op(onderin) - raaf_op(bovenin))
+                verschil.append(wipje_op(bovenin) - wipje_op(onderin))
         self.assertGreater(len(verschil), 3)
         self.assertGreater(median(verschil), 0.8 * spel.flap_px)
 
-    def hoogte(self, spel):
-        """Waar de raaf na deze sprong uitkomt, zonder het wipje."""
-        return flappy.y_to_level(spel.base_y)
+    def test_geen_schokken(self):
+        """Het wipje begon op het echte diepste punt, maar dat zie je pas een
+        meting of twee later: dan schoot de raaf in een frame tot 22 px omhoog.
+        Snel van richting veranderen mag (een wipje begint, een zetje komt
+        binnen), springen van plek niet."""
+        spel, sim = self.warm()
+        ys = []
+        self.play(spel, sim, 8.0, fps=60, watch=lambda s: ys.append(s.bird_y))
+        stappen = [b - a for a, b in zip(ys, ys[1:])]
+        schok = max(abs(b - a) for a, b in zip(stappen, stappen[1:]))
+        self.assertLess(schok, 15.0)
 
-    def test_harder_springen_is_stijgen(self):
-        spel, sim = self.warm(target=30.0)
+    def test_gewoon_springen_valt_nooit(self):
+        """Het diepste punt zie je pas als het doek alweer terugveert. In die
+        tussentijd mag de raaf niet alvast gaan zakken."""
+        spel, sim = self.warm()
+        gevallen = []
+        self.play(spel, sim, 10.0, watch=lambda s: gevallen.append(s._falling))
+        self.assertFalse(any(gevallen))
+
+    # -- sturen ------------------------------------------------------------
+
+    def test_hoger_springen_is_stijgen(self):
+        spel, sim = self.warm()
         voor = self.hoogte(spel)
-        sim.target_height = 60.0
+        sim.target_height = 22.0
         self.play(spel, sim, 4.0)
         self.assertGreater(self.hoogte(spel), voor + 0.2)
 
-    def een_harde_sprong(self, normaal=11.0, factor=1.8):
+    def test_lager_springen_is_zakken(self):
+        spel, sim = self.warm()
+        voor = self.hoogte(spel)
+        sim.target_height = 7.0
+        laagste = []
+        self.play(spel, sim, 4.0, watch=lambda s: laagste.append(self.hoogte(s)))
+        self.assertLess(min(laagste), voor - 0.2)
+
+    def test_kind_stijgt_net_zo_goed_als_volwassene(self):
+        """Een verhouding met je eigen normaal, geen vaste centimeters."""
+        for normaal in (7.0, 14.0):
+            spel, sim = self.warm(target=normaal)
+            voor = self.hoogte(spel)
+            sim.target_height = 1.8 * normaal
+            self.play(spel, sim, 4.0)
+            self.assertGreater(self.hoogte(spel), voor + 0.15, "normaal %d cm" % normaal)
+
+    def een_harde_sprong(self, factor=1.8):
         """Springt normaal, dan een keer 1.8 keer zo hoog, zoals in de meting
-        op de mini-trampoline (11 en 21 cm). Geeft het spel, de simulatie, en
-        het verloop van de raaf (zonder wipje) vanaf die sprong."""
-        spel, sim = self.warm(target=normaal)
+        (11 en 21 cm). Geeft het spel, die sprong, en het verloop van de raaf
+        (zonder wipje) vanaf daar."""
+        spel, sim = self.warm()
+        normaal = sim.target_height
         self.play(spel, sim, 3.0)
-        while sim._phase != "vlucht":
-            self.play(spel, sim, 0.02)
+        self.play_until(spel, sim, lambda s, m: m._phase == "vlucht")
         voor = len(sim.flights)
         sim.target_height = sim.height = normaal * factor
         verloop = []
         watch = lambda s: verloop.append((s.clock_now - 1000.0, s.float_y))
-        while not (len(sim.flights) > voor and sim._phase == "vlucht"):
-            self.play(spel, sim, 0.02, watch=watch)
+        self.play_until(spel, sim, lambda s, m: len(m.flights) > voor and m._phase == "vlucht",
+                        watch=watch)
         sim.target_height = sim.height = normaal
         self.play(spel, sim, 1.5, watch=watch)
         return spel, sim.flights[voor + 1], verloop
 
-    def test_harder_springen_telt_al_in_de_lucht(self):
+    def test_hoger_springen_telt_al_in_de_lucht(self):
         """Wie na een normale vluchttijd nog in de lucht hangt, springt hoger.
         Dat stuk krijgt de raaf meteen, niet pas bij het landen."""
-        spel, sim = self.warm(target=11.0)
+        spel, sim = self.warm()
         in_de_lucht = []
-        steer = spel.steer_flap
+        steer = spel.steer
 
         def bij_landen(flight):
-            if flight.height > 1.4 * spel.model.reference:
-                in_de_lucht.append((spel._lift, spel.climb(flight.height)))
+            ruimte = spel._takeoff and spel._takeoff[1] > flappy.TOP_Y + spel.flap_px + 150
+            if ruimte and flight.height > 1.4 * spel.reference:
+                in_de_lucht.append((spel._takeoff[1] - spel.base_y, spel.climb(flight.height)))
             steer(flight)
-        spel.steer_flap = bij_landen
+        spel.steer = bij_landen
         sim.target_height = 20.0
         self.play(spel, sim, 4.0)
         self.assertTrue(in_de_lucht)
         for al, totaal in in_de_lucht:
-            self.assertGreater(al, 0.25 * totaal)
+            self.assertGreater(al, 0.1 * totaal)
             self.assertLessEqual(al, totaal + 1.0)
 
     def test_reageert_binnen_een_sprong(self):
-        """De klacht: harder springen deed weinig, en pas een sprong later."""
+        """De klacht: hoger springen deed weinig, en pas een sprong later."""
         spel, (loskomen, landen, _), verloop = self.een_harde_sprong()
-        hoogte = G * (landen - loskomen) ** 2 / 8.0
-        zetje = spel.climb(hoogte)
+        zetje = spel.climb(G * (landen - loskomen) ** 2 / 8.0)
         self.assertGreater(zetje, 60)
         start = [y for t, y in verloop if t <= loskomen][-1]
         half = [t for t, y in verloop if t >= loskomen and start - y >= zetje / 2.0]
@@ -689,22 +696,55 @@ class FlapControlTest(SharedControl, GameTestBase):
         # je landt na de vlucht; de raaf is dan al bijna halverwege
         self.assertLess(half[0] - landen, 0.1)
 
-    def test_zachter_springen_is_zakken(self):
-        spel, sim = self.warm(target=30.0)
-        voor = self.hoogte(spel)
-        sim.target_height = 20.0
-        laagste = []
-        self.play(spel, sim, 4.0, watch=lambda s: laagste.append(self.hoogte(s)))
-        self.assertLess(min(laagste), voor - 0.2)
+    def test_hoger_springen_zakt_niet_eerst(self):
+        """Een hogere sprong duurt langer dan het wipje van de vorige. Dan mag
+        de raaf niet eerst doorzakken: dat was precies het probleem van de
+        oude ritmebesturing."""
+        spel, sim = self.warm()
+        normaal = []
+        self.play(spel, sim, 3.0, watch=lambda s: normaal.append(s.bird_y))
+        sim.target_height = 22.0
+        harder = []
+        self.play(spel, sim, 2.0, watch=lambda s: harder.append(s.bird_y))
+        self.assertLess(max(harder), max(normaal) + 10)
 
-    def test_kind_stijgt_net_zo_goed_als_volwassene(self):
-        """Een verhouding met je eigen normaal, geen vaste centimeters."""
-        for normaal in (12.0, 30.0):
-            spel, sim = self.warm(target=normaal)
-            voor = self.hoogte(spel)
-            sim.target_height = 1.5 * normaal
-            self.play(spel, sim, 4.0)
-            self.assertGreater(self.hoogte(spel), voor + 0.15, "normaal %d cm" % normaal)
+    def test_je_normaal_loopt_mee(self):
+        """Wie moe wordt en lager gaat springen, zakt niet eindeloos door."""
+        spel, sim = self.warm()
+        sim.target_height = 8.0
+        self.play(spel, sim, 20.0)
+        voor = spel.base_y
+        self.play(spel, sim, 5.0)
+        self.assertEqual(spel.state, "playing")
+        self.assertAlmostEqual(spel.base_y, voor, delta=60)
+
+    def test_meetfout_geeft_geen_reuzensprong(self):
+        """Een gemiste landing (een licht kind, of ver van het midden) lijkt
+        een sprong van twee vluchten plus een afzet lang: op de mini zo'n
+        80 cm. Dat mag de raaf niet de hoogte in schieten."""
+        spel, sim = self.warm()
+        echt = sim.measure
+        gemist = [False]
+
+        def measure(dt):
+            waarde = echt(dt)
+            if gemist[0] and sim._phase == "contact" and waarde is not None:
+                return sim.REST + sim.random.gauss(0.0, sim.noise_cm)    # doek lijkt vrij
+            return waarde
+        sim.measure = measure
+        self.play_until(spel, sim, lambda s, m: m._phase == "vlucht")
+        start = spel.base_y
+        gemist[0] = True
+        self.play_until(spel, sim, lambda s, m: m._phase == "contact")
+        self.play_until(spel, sim, lambda s, m: m._phase == "vlucht")
+        gemist[0] = False
+        basis = []
+        self.play(spel, sim, 1.5, watch=lambda s: basis.append(s.base_y))
+        self.assertEqual(spel.state, "playing")
+        self.assertLess(abs(basis[-1] - start), 40, "terug waar hij was")
+        self.assertGreater(min(basis), start - spel.climb(2.0 * spel.reference) - 5)
+
+    # -- stoppen -----------------------------------------------------------
 
     def test_ophouden_is_meteen_zakken(self):
         spel, sim = self.warm()
@@ -718,7 +758,7 @@ class FlapControlTest(SharedControl, GameTestBase):
         """Stoppen is ook een manier om te zakken, en dan wil je hem op tijd
         weer opvangen. Dus eerst rustig, steeds iets sneller: kort stoppen
         kost een beetje hoogte, echt stoppen alles. Nooit ineens omlaag."""
-        spel, sim = self.warm(target=11.0)
+        spel, sim = self.warm()
         verloop = []
         watch = lambda s: verloop.append(
             (s.clock_now - 1000.0, s.bird_y, s.bird_vy, s._falling, s.state))
@@ -735,138 +775,80 @@ class FlapControlTest(SharedControl, GameTestBase):
                              spel.fall_speed + 1.0)
         self.assertEqual(verloop[-1][4], "dead")
 
-    def test_vallend_kun_je_hem_nog_opvangen(self):
-        """Ook met de eerste sprong vanuit stilstaan: daar zit geen landing
-        voor, dus die afzet zie je pas als je loskomt."""
-        spel, sim = self.warm(target=11.0)
+    def test_vallend_opvangen_ook_vanuit_stilstaan(self):
+        """Wie stopt om te zakken en weer begint, zet af vanuit stilstaan. Die
+        eerste sprong is een aanloopje van een paar cm: dat mag de raaf niet
+        nog verder laten zakken, anders is weer beginnen een straf."""
+        spel, sim = self.warm()
         sim.toggle()
         self.play(spel, sim, 0.3)
         hoogte = spel.bird_y
-        while not (spel._falling and spel.bird_y > hoogte + 60):
-            self.play(spel, sim, 0.02)
+        self.play_until(spel, sim, lambda s, m: s._falling and s.bird_y > hoogte + 60)
         sim.toggle()
-        sim.height = 11.0          # gewoon weer springen, geen aanloopje
+        zetjes = []
+        steer = spel.steer
+
+        def bij_landen(flight):
+            steer(flight)
+            zetjes.append((flight.from_standing, spel.last_climb))
+        spel.steer = bij_landen
         self.play(spel, sim, 3.0)
         self.assertEqual(spel.state, "playing")
         self.assertFalse(spel._falling)
+        self.assertTrue(zetjes[0][0], "de eerste is vanuit stilstaan")
+        self.assertGreaterEqual(zetjes[0][1], 0.0)
 
-    def test_gewoon_springen_valt_nooit(self):
-        """Het diepste punt zie je pas als het doek alweer terugveert. In die
-        tussentijd mag de raaf niet alvast gaan zakken: dat kostte bij elke
-        sprong een paar pixels."""
-        for normaal in (11.0, 30.0):
-            spel, sim = self.warm(target=normaal)
-            gevallen = []
-            self.play(spel, sim, 10.0, watch=lambda s: gevallen.append(s._falling))
-            self.assertFalse(any(gevallen), "normaal %d cm" % normaal)
+    # -- speelbaarheid -----------------------------------------------------
 
-    def test_harder_springen_zakt_niet_eerst(self):
-        """Een hogere sprong duurt langer dan het wipje van de vorige. Dan mag
-        de raaf niet eerst doorzakken: dat was precies het probleem van de
-        oude ritmebesturing."""
-        spel, sim = self.warm(target=30.0)
-        normaal = []
-        self.play(spel, sim, 3.0, watch=lambda s: normaal.append(s.bird_y))
-        sim.target_height = 60.0
-        harder = []
-        self.play(spel, sim, 2.0, watch=lambda s: harder.append(s.bird_y))
-        self.assertLess(max(harder), max(normaal) + 10)
-
-    def test_je_normaal_loopt_mee(self):
-        """Wie moe wordt en lager gaat springen, zakt niet eindeloos door."""
-        spel, sim = self.warm(target=30.0)
-        sim.target_height = 22.0
-        self.play(spel, sim, 20.0)
-        voor = spel.base_y
-        self.play(spel, sim, 5.0)
-        self.assertEqual(spel.state, "playing")
-        self.assertAlmostEqual(spel.base_y, voor, delta=40)
+    def speel(self, seed, sturen, seconds=40.0):
+        """Een gesimuleerde speler: springt normaal, of stuurt naar het gat."""
+        import random
+        random.seed(seed)
+        spel, sim = self.warm()
+        ref = spel.reference
+        gespeeld = 0.0
+        while spel.state == "playing" and gespeeld < seconds:
+            if sturen:
+                sim.target_height = self.stuur(spel, sim, ref)
+            self.play(spel, sim, 0.25, pipes=True)
+            gespeeld += 0.25
+        return spel.score
 
     def stuur(self, spel, sim, ref):
-        """Een mens kijkt vooruit: hoeveel moet de raaf nog omhoog tot het
-        volgende gat, en over hoeveel sprongen kan dat nog? Harder dan 1.5 keer
-        normaal of zachter dan 0.65 keer lukt niet."""
+        """Een mens kijkt vooruit naar het volgende gat, en kiest per sprong
+        hoe hard: zachter, normaal of harder, zoveel als nodig. De sprong waar
+        hij mee bezig is telt nog. Harder dan 1.5 keer normaal of zachter dan
+        0.65 keer lukt niet."""
         from jump.layout import BIRD_X, BIRD_R, PIPE_W
-        import math
         voor = [p for p in spel.pipes if p.x + PIPE_W > BIRD_X - BIRD_R]
         if not voor:
-            return sim.target_height
+            return ref
         # bij een toren kan hij niets meer doen, dan al naar de volgende
         gat = voor[1] if len(voor) > 1 and voor[0].x - BIRD_X < 80 else voor[0]
-        nodig = spel.base_y - spel.flap_px / 2 - gat.gap_y
-        nodig -= spel.climb_px * math.log(sim.height / ref, 2)   # de sprong van nu telt nog
-        sprongen = max(1.0, (gat.x - BIRD_X) / spel.speed / spel.period - 1.0)
-        return ref * max(0.65, min(1.5, 2 ** (nodig / sprongen / spel.climb_px)))
-
-
-@unittest.skipUnless(flappy, "pygame niet geinstalleerd")
-class LevelControlTest(SharedControl, GameTestBase):
-    """Hoe hoger je springt, hoe hoger de raaf hangt."""
-
-    def game(self, seed=3, **control):
-        control.setdefault("mode", "level")
-        spel, sim = super().game(seed, **control)
-        # zo is level afgesteld: met 130 haalt doorspringen hier al zo'n 20 punten
-        spel.max_gap_step = 200
-        return spel, sim
-
-    def test_normaal_springen_is_het_midden(self):
-        spel, sim = self.warm(target=30.0)
-        self.play(spel, sim, 6.0)
-        self.assertAlmostEqual(self.niveau(spel), 0.5, delta=0.2)
-
-    def test_hoger_springen_is_hoger_vliegen(self):
-        spel, sim = self.warm(target=30.0)
-        sim.target_height = 60.0
-        self.play(spel, sim, 6.0)
-        self.assertGreater(self.niveau(spel), 0.75)
-
-    def test_zachter_springen_is_lager_vliegen(self):
-        spel, sim = self.warm(target=30.0)
-        sim.target_height = 15.0
-        self.play(spel, sim, 6.0)
-        self.assertLess(self.niveau(spel), 0.25)
-        self.assertEqual(spel.state, "playing", "laag springen hoort nog net boven de grond")
-
-    def test_kind_speelt_net_zo_als_volwassene(self):
-        kind, kind_sim = self.warm(target=12.0)
-        kind_sim.target_height = 24.0
-        self.play(kind, kind_sim, 6.0)
-        self.assertGreater(self.niveau(kind), 0.75)
-
-    def test_de_raaf_gaat_al_mee_omhoog_voor_je_landt(self):
-        """Het trucje: op het diepste punt weet hij al hoe hoog je gaat."""
-        def wanneer(predict):
-            spel, sim = self.warm(target=30.0, predict=predict)
-            sim.target_height = 70.0
-            start = spel.clock_now
-            gezien = []
-
-            def watch(s):
-                if not gezien and self.niveau(s) > 0.7:
-                    gezien.append(s.clock_now - start)
-            self.play(spel, sim, 6.0, watch=watch)
-            return gezien[0]
-
-        self.assertLess(wanneer(True), wanneer(False) - 0.2)
+        nodig = spel.base_y - spel.flap_px / 2 - gat.gap_y - spel.climb(sim.height)
+        keuzes = (0.65, 0.75, 1.0, 1.4, 1.5)
+        return ref * min(keuzes, key=lambda f: abs(spel.climb(f * ref) - nodig))
 
     def test_je_moet_sturen(self):
-        """Bij level is het verschil kleiner dan bij flap. Over 24 potjes haalde
-        gewoon doorspringen gemiddeld 5 van de 11 punten, sturen ze allemaal.
-        Met 3 potjes hing de strengere toets van flap van geluk aan elkaar."""
+        """De kern van het spel: je sprong moet ertoe doen. Een raaf die netjes
+        in het midden blijft, mag niet vanzelf door de gaten komen, en wie
+        stuurt moet ver komen. Met echte spreiding in je sprongen scheelt het
+        per potje veel, dus over zes potjes (11 punten is de hele 40 s)."""
         doorspringen = [self.speel(seed, sturen=False) for seed in range(6)]
         sturen = [self.speel(seed, sturen=True) for seed in range(6)]
-        self.assertLess(sum(doorspringen) / 6.0, 7)
-        self.assertGreater(sum(sturen), 1.5 * sum(doorspringen))
+        self.assertLessEqual(sum(doorspringen) / 6.0, 3)
+        self.assertGreaterEqual(sum(sturen) / 6.0, 7)
 
-    def stuur(self, spel, sim, ref):
-        from jump.layout import BIRD_X, BIRD_R, PIPE_W
-        voor = [p for p in spel.pipes if p.x + PIPE_W > BIRD_X - BIRD_R]
-        if not voor:
-            return sim.target_height
-        niveau = flappy.y_to_level(voor[0].gap_y)
-        # een mens kan niet onbeperkt hoger: hooguit 1.3 keer normaal
-        return min(1.3 * ref, ref * spel.model.height_range ** ((niveau - 0.5) * 2))
+    def test_zelfde_gedrag_op_30_en_60_fps(self):
+        uitkomst = []
+        for fps in (30, 60):
+            spel, sim = self.game()
+            sim.toggle()
+            self.play(spel, sim, 12.0, fps=fps)
+            sim.target_height = 20.0
+            self.play(spel, sim, 4.0, fps=fps)
+            uitkomst.append(self.niveau(spel))
+        self.assertAlmostEqual(uitkomst[0], uitkomst[1], delta=0.05)
 
 
 @unittest.skipUnless(flappy, "pygame niet geinstalleerd")
@@ -875,7 +857,7 @@ class PipeLayoutTest(unittest.TestCase):
     verspringen tussen twee pijpen."""
 
     def gap_y(self, previous, max_step=130, gap=280):
-        fake = types.SimpleNamespace(max_gap_step=max_step)
+        fake = types.SimpleNamespace(max_gap_step=max_step, gap_margin=50)
         return flappy.FlappyGame.random_gap_y(fake, gap, previous)
 
     def test_gat_verspringt_niet_te_ver(self):

@@ -18,70 +18,68 @@ bash setup.sh                                  # eenmalig: venv + pygame
 
 ## 🎮 Het spel
 
-Je vliegt tussen de torens door, zoals in Flappy Bird. Elke sprong is een
-wipje van de raaf: hij gaat omhoog als jij omhoog gaat en zakt als jij valt.
-Je stuurt met hoe hoog je springt:
+Je vliegt tussen de torens door. Elke sprong is een wipje van de raaf: hij
+gaat omhoog als jij omhoog gaat en zakt als jij valt. Je stuurt met hoe hoog
+je springt:
 
 | wat je doet | wat de raaf doet |
 | --- | --- |
 | gewoon springen | blijft op hoogte, en wipt mee |
-| harder springen | stijgt, per sprong een stuk |
-| zachter springen | zakt, per sprong een stuk |
-| ophouden | valt en raakt de grond |
+| hoger springen | stijgt, per sprong een stuk |
+| lager springen | zakt, per sprong een stuk |
+| stoppen | zakt rustig, steeds iets sneller, tot de grond |
 
-**Iedereen zijn eigen normaal.** Een kind springt misschien 12 cm, een
-volwassene 30. Daarom meet het spel bij een nieuwe speler eerst vijf sprongen
-("even je sprong meten"). In die fase zijn er geen torens en ga je niet dood.
-Daarna is je normale sprong de mediaan van je laatste 15 sprongen: een paar
-keer harder of zachter om te sturen verschuift die niet, maar wie moe wordt
-en langzaam lager gaat springen zakt niet eindeloos door. Het gaat om de
-verhouding, dus voor een kind voelt het net zo als voor een volwassene:
+**Iedereen zijn eigen normaal.** Een kind springt misschien 7 cm, een
+volwassene 11 (op de mini-trampoline). Daarom meet het spel bij een nieuwe
+speler eerst je sprong ("even je sprong meten"): minstens vijf sprongen, tot
+de laatste drie dicht bij elkaar liggen, want wie begint bouwt nog op. In die
+fase zijn er geen torens en ga je niet dood. Daarna is je normale sprong de
+mediaan van je laatste 15 sprongen: een paar keer harder of zachter om te
+sturen verschuift die niet, maar wie moe wordt en langzaam lager gaat
+springen zakt niet eindeloos door.
 
-| | normaal | raaf stijgt 130 px | raaf zakt 130 px |
-| --- | --- | --- | --- |
-| kind | 12 cm | 24 cm | 6 cm |
-| volwassene | 30 cm | 60 cm | 15 cm |
+Tot 20% hoger of lager dan normaal telt als normaal (`steady_pct`): je sprong
+varieert uit zichzelf al zo'n 12%, en daar hoort de raaf niet van weg te
+dwalen. Daarbuiten stijgt of zakt hij, naar verhouding, dus voor een kind voelt
+het net zo als voor een volwassene:
 
-Kleine afwijkingen tellen minder dan bewust harder of zachter springen
-(`climb_curve`): je normale sprong varieert uit zichzelf al zo'n 20%, en
-daar hoort de raaf niet van te dwalen.
+| | normaal | blijft op hoogte | raaf +100 px | raaf −80 px |
+| --- | --- | --- | --- | --- |
+| kind | 7 cm | 6 tot 8 cm | 13 cm | 4 cm |
+| volwassene | 11 cm | 9 tot 13 cm | 20 cm | 7 cm |
 
 Hoe hoog een sprong precies was, weet het spel pas als je landt. Maar wie na
 zijn normale vluchttijd nog in de lucht hangt, springt al hoger dan normaal,
 en dat stuk krijgt de raaf meteen. Bij het landen komt de rest erbij, en in
-0,15 s staat de raaf op zijn nieuwe hoogte. Een sprong die 1,6 keer zo hoog is
-als normaal brengt de raaf in de simulatie halverwege op 0,07 s na je landing;
-eerder was dat een halve sprong later. Het wipje begint op het diepste punt
-van het doek, dus de raaf is op zijn hoogste punt als jij dat bent.
+0,15 s staat de raaf op zijn nieuwe hoogte: in de simulatie is hij na een
+sprong van 1,7 keer normaal halverwege op het moment dat je landt. Het wipje
+loopt gelijk met het diepste punt van het doek, dus de raaf is op zijn
+hoogste punt als jij dat bent.
 
-Stop je met springen, of blijf je na een landing even staan, dan gaat de raaf
-meteen zakken: eerst rustig, steeds iets sneller. Stoppen is dus ook een
-manier om te zakken. Een halve seconde stilstaan kost zo'n 10 px, een hele
-seconde 60 px, en echt stoppen brengt hem in ruim 2 s van het midden naar de
-grond. Met een sprong vang je hem weer op, ook met de eerste sprong vanuit
-stilstaan. Hang je juist langer in de lucht dan normaal, dan zakt hij niet:
-dan spring je hoger.
+Stop je met springen, of blijf je na een landing staan, dan zakt de raaf:
+eerst rustig, steeds iets sneller. Stoppen is dus ook een manier om te zakken.
+Een halve seconde stilstaan kost zo'n 10 px, een hele seconde 60 px, en echt
+stoppen brengt hem in ruim 2 s van het midden naar de grond. Met een sprong
+vang je hem weer op, ook met de eerste sprong vanuit stilstaan: dat aanloopje
+van een paar cm laat hem nooit verder zakken.
 
-Er is ook nog de oude besturing, `control.mode` op `level`: daar is hoe hoog
-je springt hoe hoog de raaf hangt, met je normale sprong in het midden. Die
-reageerde in de simulatie sneller, maar op de trampoline hing de raaf stil
-zolang je even hoog sprong, en stuurde hij op een voorspelling die daar niet
-klopte (zie hieronder).
+Een meetfout (een gemiste landing, of iemand die eraf stapt terwijl een ander
+opstapt) lijkt een sprong van 70 à 80 cm. Alles boven drie keer je normale
+sprong telt niet, en wat de raaf in de lucht al kreeg gaat terug.
 
 Spring je na game over gewoon door, dan ben je dezelfde speler en begint het
-spel meteen. Heeft er 5 seconden niemand gesprongen, dan meet het spel de
-volgende speler opnieuw. Op het doek stappen en stilstaan telt daarbij niet
-als springen.
+spel meteen. Hing het doek na game over een seconde leeg, of heeft er 5
+seconden niemand gesprongen, dan meet het spel de volgende speler opnieuw.
+Op het doek stappen en stilstaan telt daarbij niet als springen.
 
 Onder de score staat hoe hoog je laatste sprong was, en bij game over je
 hoogste sprong.
 
 ### Het trucje
 
-De sensor ziet het doek op en neer gaan, zo'n 30 keer per seconde. Daar
-halen we twee dingen uit.
+De sensor ziet het doek op en neer gaan, zo'n 30 keer per seconde.
 
-**1. Hoe lang je los bent, zegt precies hoe hoog je sprong.** Omhoog en
+**Hoe lang je los bent, zegt precies hoe hoog je sprong.** Omhoog en
 omlaag duren even lang, dus hoogte = g·t²/8. Dat hangt niet af van hoe zwaar
 je bent of hoe strak het doek staat:
 
@@ -96,28 +94,15 @@ hoogte. Daarom rekent het spel het moment van landen en loskomen terug uit
 de metingen *op* het doek. In de simulatie zit de gemeten hoogte er bij
 gewone sprongen 1 à 2% naast.
 
-**2. Op het diepste punt voorspellen (alleen bij `level`).** De vluchttijd is pas
-bekend als je weer landt. Wacht de raaf daarop, dan gaat hij omhoog terwijl
-jij naar beneden komt. Maar de energie van je sprong zit al in het ingedrukte
-doek. Het doek is een veer (½·k·A²) die jou eerst terugtilt tot het rustpunt
-en daarna tot je hoogste punt:
-
-```
-hoogte + diepte = c · diepte²        c = k / (2·m·g)
-```
-
-`c` verschilt per speler: wie zwaarder is duwt het doek dieper in voor
-dezelfde sprong. Het spel leert `c` uit de vluchttijden van je sprongen. Zo
-weet het op het diepste punt van elke landing hoe hoog de sprong wordt die
-dan nog moet beginnen, en gaat de raaf omhoog op het moment dat jij
-gelanceerd wordt. In de simulatie zit die voorspelling er een paar procent
-naast. Op onze mini-trampoline niet: daar ging het doek bij normaal springen
-13 à 16 cm diep en bij hard springen 16 à 17 cm. De extra hoogte kwam uit de
-benen, niet uit het doek. Vier gelijke sprongen van 9 cm werden voorspeld als
-12, 13, 16 en 15 cm, en de raaf schoot mee op en neer. Daarom stuurt `flap`
-alleen op de gemeten vluchttijd, en staat `control.predict` in de
-meegeleverde config uit. Hoe het op jouw trampoline gaat, laat
-`./start.sh --monitor` per sprong zien.
+**Waarom niet voorspellen uit hoe diep je het doek indrukt?** Dan zou de raaf
+al op het diepste punt kunnen reageren, in plaats van als je landt. Een
+eerdere versie deed dat, met het doek als veer. In de simulatie klopte het
+op een paar procent, op onze mini-trampoline niet: daar ging het doek bij
+normaal springen 13 à 16 cm diep en bij hard springen 16 à 17 cm. De extra
+hoogte kwam uit de benen, niet uit het doek. Vier gelijke sprongen van 9 cm
+werden voorspeld als 12, 13, 16 en 15 cm, en de raaf schoot mee op en neer.
+Wat misschien wel kan: de snelheid waarmee het doek je lanceert. Die laat de
+monitor zien (zie [Eerste test](#eerste-test)), het spel gebruikt hem nog niet.
 
 ### Waarom niet meer op ritme
 
@@ -127,9 +112,10 @@ dingen stuk. Harder springen kon nooit hoger vliegen worden, want hoger
 springen maakt je ritme vanzelf trager en liet je dus juist zakken. Het
 frame trilt na, wat spooktikken gaf, cooldowns en een potmetertje. En het
 neutrale ritme verschilt per speler. Een afstandssensor meet de hoogte
-zelf, en dan is er niets meer om omheen te werken: bij `flap` telt de hoogte
-van je sprong, niet hoe snel je springt. De piezo-versie staat nog in de
-git-geschiedenis.
+zelf, en dan is er niets meer om omheen te werken: nu telt de hoogte van je
+sprong, niet hoe snel je springt. Op een trampoline is sneller springen ook
+bijna altijd lager springen, want je ritme is vooral je tijd in de lucht. De
+piezo-versie staat nog in de git-geschiedenis.
 
 ### Thema's
 
@@ -217,8 +203,7 @@ extra goed op dat die draad niet op 3V3 (pin 1) of op een GPIO-pin belandt.
   flinke landing gaat ("afzet … cm diep") en vergelijk dat met de
   rustafstand. Op een mini-trampoline met korte poten kan het krap worden.
   Leg hem dan een stuk uit het midden: daar zakt het doek minder diep, maar
-  de vluchttijd (en dus je spronghoogte) klopt nog precies. De voorspelling
-  leert per speler toch opnieuw hoe diep "diep" is.
+  de vluchttijd (en dus je spronghoogte) klopt nog precies.
 - **Hij is niet waterdicht.** Haal hem na het spelen binnen, of zet hem
   zo neer dat hij niet in een plas komt te staan.
 
@@ -238,8 +223,8 @@ geen mislukte metingen. Stap erop en de balk loopt vol ("OP DOEK"). Spring,
 en per sprong verschijnt een regel:
 
 ```
-  sprong 4     29 cm hoog   vlucht 0.48s   afzet 35.1 cm diep   voorspeld  28 cm
-  sprong 5     28 cm hoog   vlucht 0.48s   afzet 35.3 cm diep   voorspeld  29 cm
+  sprong 4     12 cm hoog   vlucht 0.31s   afzet 15.1 cm diep   afzet 162 cm/s ->  12 cm
+  sprong 5     13 cm hoog   vlucht 0.32s   afzet 15.1 cm diep   afzet 166 cm/s ->  13 cm
 ```
 
 Achteraan staat hoe snel het doek vlak voor het loskomen omhoog kwam, en welke
@@ -249,7 +234,7 @@ reageren in plaats van pas als je langer in de lucht hangt dan normaal. Het
 spel gebruikt hem nog niet: eerst meten of hij op jouw trampoline klopt.
 
 Stop je met Ctrl-C, dan krijg je een samenvatting: hoe hoog je meestal sprong
-en hoeveel de voorspellingen ernaast zaten.
+en hoeveel de voorspelling uit de afzetsnelheid ernaast zat.
 
 | wat je ziet | wat het is |
 | --- | --- |
@@ -259,7 +244,6 @@ en hoeveel de voorspellingen ernaast zaten.
 | `sensor start niet: ...` iets anders | gpiozero of lgpio ontbreekt: `bash setup.sh` |
 | `de sensor ziet het doek niet` | geen echo: TRIG en ECHO verwisseld, VCC niet op 5V, de spanningsdeler, of het doek hangt verder weg dan `max_distance_cm` |
 | de afstand springt alle kanten op, ook zonder iemand | de bundel raakt iets anders: poot, veer, gras. Of de sensor ligt scheef |
-| voorspeld zit er steeds ver naast | alleen van belang bij `control.mode` `level`: zet `control.predict` op `false` |
 
 Een springdoek is geweven. Een mesh-doek van een mini-trampoline kaatste in
 de eerste test prima terug (27,4 cm, ±0,3 cm), maar de monitor is de plek
@@ -273,7 +257,7 @@ Daar hoef je niets voor te doen. Het spel stelt zelf bij:
 | --- | --- |
 | hoe hoog het doek hangt | de rust is het verste stuk van de laatste tien seconden: het doek kan wel ingedrukt worden, maar hangt nooit lang verder weg dan in rust. Verschuift de sensor, dan loopt het mee |
 | hoe hard het doek natrilt | natrillen komt vlak na het loskomen en is veel ondieper dan de afzet. Dat is een verhouding, dus het klopt voor een stug mini-doek en voor een grote tuintrampoline |
-| hoe stug het doek is, hoe zwaar je bent | de hoogte komt uit de vluchttijd, en die hangt daar niet van af. Bij `level` met `predict` leert de voorspelling per speler hoe diep het doek zakt voor een sprong |
+| hoe stug het doek is, hoe zwaar je bent | de hoogte komt uit de vluchttijd, en die hangt daar niet van af |
 | hoe hoog je springt | je eigen normale sprong houdt de raaf op hoogte |
 
 Vast staan alleen drie drempels in cm. Die hangen niet af van de trampoline,
@@ -295,23 +279,13 @@ Alles in `config.json` onder `control`, met uitleg per regel:
 
 | instelling | doet |
 | --- | --- |
-| `mode` | `flap`: elke sprong een wipje, harder is stijgen, zachter is zakken. `level`: hoe hoog je springt is hoe hoog de raaf hangt |
+| `steady_pct` | zoveel procent hoger of lager dan je normale sprong telt als normaal: de raaf blijft op hoogte. Lager = gevoeliger, maar onrustiger |
+| `climb_px` | hoeveel de raaf stijgt of zakt voorbij die marge, per verdubbeling. Hoger = gevoeliger |
 | `flap_px` | hoe hoog het wipje is. Telt mee voor botsingen, dus groter is moeilijker |
-| `climb_px` | hoeveel de raaf stijgt na een sprong die twee keer zo hoog is als normaal (en zakt na half zo hoog). Hoger = gevoeliger |
-| `climb_curve` | 1 = recht evenredig. Hoger = kleine afwijkingen tellen minder, bewust harder of zachter springen meer |
 | `fall_ms` | hoe snel de raaf zakt als je stopt: eerst rustig, steeds iets sneller, in zoveel ms van het midden tot de grond |
 | `response_ms` | hoe lang de raaf over een hoogteverandering doet. Korter is directer, maar schokkeriger |
-| `warmup_jumps` | hoeveel sprongen hij meet bij een nieuwe speler |
+| `warmup_jumps` | hoeveel sprongen hij minstens meet bij een nieuwe speler |
 | `same_player_ms` | binnen deze pauze na game over blijf je dezelfde speler |
-
-Alleen voor `level`:
-
-| instelling | doet |
-| --- | --- |
-| `height_range` | twee keer je normale sprong is de bovenkant. Lager = gevoeliger |
-| `predict` | `true`: raaf reageert op het diepste punt. `false`: pas bij de landing, op de gemeten hoogte |
-| `hop_px` | het wipje bij elke landing, zodat je ziet dat je sprong gezien is |
-| `idle_after_ms`, `idle_sink` | na hoe lang zonder landing de raaf gaat zakken, en hoe snel |
 
 ## 🧪 Zonder trampoline
 
@@ -324,7 +298,10 @@ De simulatie is een springer op een doek dat zich als een veer gedraagt, met
 ruis en af en toe een mislukte meting. Hij geeft precies dezelfde afstanden
 als de echte sensor, dus alles erachter werkt zoals op de trampoline. Een
 mens bouwt zijn spronghoogte op, dus na een pijltje gaat hij per sprong maar
-halverwege naar de nieuwe hoogte. De tests draaien ook op deze simulatie.
+een deel van de weg naar de nieuwe hoogte, en geen twee sprongen zijn even
+hoog. De speltests draaien op de mini-trampoline uit de meting: sensor 28 cm
+onder het doek, normaal 11 cm springen met zo'n 12% spreiding per sprong, en
+van normaal naar hard in een of twee sprongen.
 
 ## 🎛️ Verder tweaken
 
@@ -348,20 +325,21 @@ halverwege naar de nieuwe hoogte. De tests draaien ook op deze simulatie.
 | `game.pipe_gap` | hoe groot het gat is (groter = makkelijker) |
 | `game.min_pipe_gap`, `game.gap_shrink_per_point` | hoe krap het wordt, en hoe snel |
 | `game.max_gap_step` | hoeveel het gat mag verspringen ten opzichte van de vorige toren |
+| `game.gap_margin` | hoe dicht een gat bij de boven- of onderkant mag komen |
 | `game.pipe_spacing` | afstand tussen de torens |
 | `game.restart_delay_ms` | wachttijd na game over; wie doorspringt begint daarna vanzelf opnieuw |
 | `display.theme` | uiterlijk: `ravenstein-dag`, `ravenstein` of `klassiek` |
 | `display.fullscreen` | `false` om in een venster te spelen |
 
-De standaard is getest met gesimuleerde spelers, 40 seconden per potje. Een
-speler die vooruitkijkt en hooguit anderhalf keer zo hard of een derde
-zachter springt, haalt bij `flap` bijna altijd de hele 40 seconden. Gewoon
-doorspringen zonder te sturen haalt 0 of 1 punt. Dat is de bedoeling: je
-sprong moet ertoe doen. `tests.py` bewaakt dat verschil.
+De standaard is getest met gesimuleerde spelers op de mini-trampoline, 40
+seconden per potje. Een speler die vooruitkijkt en hooguit anderhalf keer zo
+hard of een derde zachter springt, haalt gemiddeld 8 van de 11 punten, vaak
+de hele 40 seconden. Gewoon doorspringen zonder te sturen haalt 1 tot 4
+punten. Dat is de bedoeling: je sprong moet ertoe doen. `tests.py` bewaakt dat
+verschil.
 
-`max_gap_step` staat op 130: een sprong telt pas als je landt, dus een gat
-dat 200 px verspringt haal je met gemeten sprongen niet op tijd. Bij `level`
-hoort 200: daar haalde gewoon doorspringen met 130 al zo'n 20 punten.
+`gap_margin` staat op 50: met 90 lagen de gaten zo dicht rond het midden dat
+een raaf die netjes op hoogte blijft er zonder sturen doorheen kwam.
 
 Kinderen erbij? `pipe_gap` naar 300 en `pipe_speed` naar 110 maakt het een
 stuk vriendelijker, zonder dat sturen overbodig wordt.
@@ -393,13 +371,12 @@ naar `DISPLAY=:0`.
 | `monitor.py` | sensor live uitlezen |
 | `config.json` | alle instellingen, met uitleg |
 | `jump/sensors.py` | de afstandssensor en de gesimuleerde springer |
-| `jump/bounce.py` | van afstanden naar landingen, diepste punten en sprongen |
-| `jump/height.py` | van sprongen naar de hoogte van de raaf, en het voorspellen |
+| `jump/bounce.py` | van afstanden naar landingen, afzetten, sprongen en stilstaan |
 | `jump/flappy.py` | het spel zelf |
 | `jump/theme.py` | de drie uiterlijken |
 | `jump/sound.py` | de geluidjes, in code opgewekt |
 | `volume.sh` | zet alle geluidsregelaars open en bewaart de stand |
-| `tests.py` | tests voor meten, voorspellen, besturing en speelbaarheid |
+| `tests.py` | tests voor meten, besturing en speelbaarheid |
 
 Het meten en de besturing zitten los van de hardware, dus `python3 tests.py`
 draait zonder Pi en zonder sensor.
@@ -418,11 +395,11 @@ draait zonder Pi en zonder sensor.
 | `gpiozero` niet gevonden | `sudo apt install python3-gpiozero python3-lgpio` |
 | de sensor doet niets | `./start.sh --monitor`, en zie de tabel bij [Eerste test](#eerste-test) |
 | sprongen worden gemist | toets `D`: loopt de balk wel voorbij de gele streep? Zo niet, dan `detection.min_bounce_cm` omlaag |
-| raaf blijft zakken terwijl je gewoon springt | de eerste vijf sprongen zijn je "normaal", en daarna je laatste 15. Begon je heel hoog, dan loopt dat binnen een paar sprongen bij. Of laat de raaf neerstorten, wacht 5 seconden en begin opnieuw: dan meet hij je opnieuw |
+| raaf blijft zakken of stijgen terwijl je gewoon springt | je normaal is eerst wat je bij het meten sprong, en daarna je laatste 15 sprongen. Dat loopt binnen een paar sprongen bij. Of laat de raaf neerstorten, stap even van het doek en begin opnieuw: dan meet hij je opnieuw |
 | raaf reageert schokkerig | `control.response_ms` omhoog |
 | raaf reageert te weinig of te veel op harder springen | `control.climb_px` omhoog of omlaag |
-| raaf dwaalt af terwijl je gewoon doorspringt | `control.climb_curve` omhoog (bijvoorbeeld 2) |
-| raaf schiet alle kanten op (bij `level`) | de voorspelling zit ernaast: kijk in de monitor, en zet `control.predict` op `false` |
+| raaf dwaalt af terwijl je gewoon doorspringt | `control.steady_pct` omhoog (bijvoorbeeld 25) |
+| raaf reageert pas bij flink harder springen | `control.steady_pct` omlaag (bijvoorbeeld 15) |
 | geen geluid na een reboot | `bash volume.sh`. De service doet dit voortaan zelf bij elke start |
 | spel schokt | `display.fps` naar 30 |
 

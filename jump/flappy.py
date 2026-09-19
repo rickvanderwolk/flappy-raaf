@@ -1,13 +1,9 @@
 """Het spel: een Flappy Bird variant waarin je op de trampoline de raaf bestuurt.
 
-Twee manieren van besturen (control.mode):
-
-  flap   zoals Flappy Bird: elke sprong geeft de raaf een zetje omhoog, en
-         daartussen valt hij. Springen zoals je normaal doet houdt hem op
-         hoogte, harder springen laat hem stijgen, zachter zakken, en wie
-         ophoudt valt naar beneden.
-  level  hoe hoog je springt is hoe hoog de raaf hangt. Je normale sprong is
-         het midden van het scherm.
+Elke sprong is een wipje van de raaf: omhoog als jij omhoog gaat, omlaag als
+jij valt. Hoe hoog je sprong was, vergeleken met je normale sprong, verschuift
+waar hij hangt: hoger springen is stijgen, lager springen is zakken. Wie stopt
+met springen, ziet hem rustig zakken en kan hem met een sprong weer opvangen.
 
 Alles wordt getekend met vormen, er zijn geen plaatjes of fonts nodig.
 De tekencode werkt op een vaste 1280x720 "logische" resolutie; pygame schaalt
@@ -24,8 +20,7 @@ from collections import deque
 
 import pygame
 
-from .bounce import G, Flight
-from .height import JumpModel, median
+from .bounce import G, Bounce, Flight, Takeoff, median
 from .layout import BIRD_R, BIRD_X, GROUND_H, HEIGHT, PIPE_W, WIDTH
 from .sound import Sounds
 from .theme import get_theme
@@ -42,31 +37,50 @@ GROUND_Y = HEIGHT - GROUND_H - BIRD_R
 TOP_Y = BIRD_R + 16
 FLOOR_Y = GROUND_Y - 30
 
-# Bij elke landing een klein wipje, zodat je ziet dat je sprong gezien is
-HOP_S = 0.3
-
-# Flap: zo lang duurt een sprong zolang we jouw ritme nog niet kennen
+# Zo lang duurt een sprong zolang we jouw ritme nog niet kennen
 DEFAULT_PERIOD_S = 0.65
 
-# Zo lang na het landen komt het diepste punt van een afzet hooguit. Wie
-# later nog wat indrukt staat stil op het doek en verplaatst zijn gewicht.
-CONTACT_MAX_S = 0.6
-
-# Flap: zo lang doet de raaf erover om op zijn valsnelheid te komen. Stoppen
-# is ook een manier om te zakken: eerst rustig, steeds iets sneller. Kort
-# stoppen kost een beetje hoogte, echt stoppen alles, en je hebt tijd om hem
-# met een sprong weer op te vangen.
+# Zo lang doet de raaf erover om op zijn valsnelheid te komen. Stoppen is ook
+# een manier om te zakken: eerst rustig, steeds iets sneller. Kort stoppen kost
+# een beetje hoogte, echt stoppen alles, en je hebt tijd om hem met een sprong
+# weer op te vangen.
 FALL_SPEEDUP_S = 1.5
 
-# Flap: een sprong die zoveel keer zo hoog of zo laag is als normaal geeft
-# het grootste zetje. Nog verder weg is een misser, geen bedoeling.
-MAX_CLIMB_DOUBLINGS = 1.5
+# Vangnet: zoveel sprongtijden geen afzet, en ook niet in de lucht, dan zakt
+# hij. Meestal zegt de tracker al eerder dat je stilstaat of weg bent.
+FALL_AFTER_PERIODS = 2.0
 
-# Flap: je normale sprong is de mediaan van zoveel laatste sprongen. Een paar
-# keer harder of zachter om te sturen verschuift die niet, maar wie moe wordt
-# of er net in komt wel. Anders zakt of stijgt de raaf bij elke sprong een
-# stukje, terwijl je gewoon doorspringt.
+# Een sprong die zoveel keer zo hoog of zo laag is als normaal geeft het
+# grootste zetje.
+MAX_CLIMB_DOUBLINGS = 1.2
+
+# Een sprong van meer dan zoveel keer je normale hoogte is een meetfout: een
+# gemiste landing, of iemand die eraf stapt terwijl een ander opstapt. Die
+# telt niet, en wat hij in de lucht al opleverde gaat terug.
+IMPLAUSIBLE = 3.0
+
+# In de lucht krijgt de raaf hooguit het zetje van een sprong zoveel keer zo
+# hoog als normaal. Een echte sprong komt daar zelden boven, en de rest komt
+# bij het landen; een meetfout schiet zo niet de hele hoogte in.
+LIFT_MAX = 2.0
+
+# Lager dan dit is geen sprong maar een wiebel
+MIN_HEIGHT_CM = 3.0
+
+# Klaar met meten als je laatste drie sprongen hooguit zoveel keer van elkaar
+# verschillen
+WARMUP_STEADY = 1.2
+
+# Je normale sprong is de mediaan van zoveel laatste sprongen. Een paar keer
+# harder of zachter om te sturen verschuift die niet, maar wie moe wordt of er
+# net in komt wel. Anders zakt of stijgt de raaf bij elke sprong een stukje,
+# terwijl je gewoon doorspringt.
 NORMAL_OVER_JUMPS = 15
+
+# Na game over zo lang niemand op het doek: dan is wie daarna springt een
+# nieuwe speler, ook als die snel is. Anders krijgt een kind de afstelling
+# van de volwassene voor hem. Langer dan een sprong in de lucht duurt.
+LEFT_MAT_S = 1.0
 
 # Zo lang na game over zonder dat er iemand springt, en het spel gaat terug
 # naar het beginscherm. Anders ziet de volgende bezoeker de score van de vorige.
@@ -124,30 +138,26 @@ class FlappyGame:
         self.sensor = sensor
         self.tracker = tracker
 
-        self.model = JumpModel(height_range=config.get("control.height_range", 2.0))
-        self.mode = "level" if config.get("control.mode", "flap") == "level" else "flap"
         self.flap_px = float(config.get("control.flap_px", 40))
-        self.climb_px = float(config.get("control.climb_px", 130))
-        self.climb_curve = float(config.get("control.climb_curve", 1.5))
+        self.climb_px = float(config.get("control.climb_px", 170))
+        # binnen zoveel procent van je normale sprong blijft de raaf op hoogte
+        self.steady = math.log(1.0 + float(config.get("control.steady_pct", 20)) / 100.0, 2)
         # Van het midden tot de grond in fall seconden: eerst FALL_SPEEDUP_S
         # op gang komen, dan met vaste snelheid.
         fall = max(FALL_SPEEDUP_S + 0.1, float(config.get("control.fall_ms", 2200)) / 1000.0)
         self.fall_speed = (GROUND_Y - level_to_y(0.5)) / (fall - FALL_SPEEDUP_S / 2.0)
         self.fall_g = self.fall_speed / FALL_SPEEDUP_S
-        self.predict = bool(config.get("control.predict", True))
         self.response = max(0.05, float(config.get("control.response_ms", 150)) / 1000.0)
-        self.hop_px = float(config.get("control.hop_px", 16))
-        self.idle_after = float(config.get("control.idle_after_ms", 1500)) / 1000.0
-        self.idle_sink = float(config.get("control.idle_sink", 0.6))
         self.warmup_jumps = max(2, int(config.get("control.warmup_jumps", 5)))
         self.warmup_timeout = float(config.get("control.warmup_timeout_ms", 20000)) / 1000.0
-        self.default_reference = float(config.get("control.default_reference_cm", 30))
+        self.default_reference = float(config.get("control.default_reference_cm", 12))
         self.same_player = float(config.get("control.same_player_ms", 5000)) / 1000.0
 
         self.base_speed = float(config.get("game.pipe_speed", 150))
         self.base_gap = float(config.get("game.pipe_gap", 260))
         self.spacing = float(config.get("game.pipe_spacing", 460))
-        self.max_gap_step = float(config.get("game.max_gap_step", 130))
+        self.max_gap_step = float(config.get("game.max_gap_step", 170))
+        self.gap_margin = float(config.get("game.gap_margin", 50))
         self.speed_per_point = float(config.get("game.speed_per_point", 1.5))
         self.max_speed = float(config.get("game.max_pipe_speed", 260))
         self.gap_shrink = float(config.get("game.gap_shrink_per_point", 0.8))
@@ -173,28 +183,27 @@ class FlappyGame:
 
         self.bird_y = level_to_y(0.5)
         self.bird_vy = 0.0
-        self.level_target = 0.5
         self.last_flap_t = -99.0
         self.last_activity = -99.0
         self.last_flight_at = -99.0
         self.last_height = None        # laatst gemeten sprong, cm
-        self.last_prediction = None
-        # Flap: de raaf hangt op float_y, die soepel naar base_y schuift, en
-        # maakt daarbovenop bij elke afzet een wipje.
+        self.reference = None          # je normale sprong, cm
+        self._normal = deque(maxlen=NORMAL_OVER_JUMPS)
+        # De raaf hangt op float_y, die soepel naar base_y schuift, en maakt
+        # daarbovenop bij elke sprong een wipje.
         self.last_climb = None         # hoeveel px de laatste sprong opleverde
         self.base_y = level_to_y(0.5)
         self.float_y = self.bird_y
         self.float_vy = 0.0
-        self.hop_start = -99.0         # het wipje loopt van hop_start tot hop_start + period
+        self.hop_start = -99.0         # het wipje loopt van hop_start tot hop_end
+        self.hop_end = -98.0
         self.period = DEFAULT_PERIOD_S # hoe lang jouw sprongen duren, afzet tot afzet
+        self._intervals = deque(maxlen=3)
+        self._last_bottom = None
         self._falling = True
-        self._launched = False         # na het diepste punt van dit wipje ben je ook losgekomen
-        self._launch_delay = 0.2       # zo lang duurt dat bij jou meestal
-        self._last_bounce_t = None
-        self._landed_at = None         # wanneer je uit de lucht op het doek kwam
-        self._lift = 0.0               # zoveel px heeft de sprong in de lucht al opgeleverd
-        self._lift_for = None          # bij de sprong die op dit moment loskwam
-        self._normal = deque(maxlen=NORMAL_OVER_JUMPS)
+        self._takeoff = None           # (loskomen, base_y toen) van de sprong in de lucht
+        self._free_since = None        # sinds wanneer het doek vrij hangt
+        self._left_after_death = False
         self.run_best_height = 0.0
         self.meter_peak = 0.0
         self.reported_problem = None
@@ -270,50 +279,61 @@ class FlappyGame:
         """Een nieuwe beurt, meteen spelen."""
         self.score = 0
         self.run_best_height = 0.0
-        self.level_target = 0.5
         # Na game over ligt de raaf op de grond; daar zou hij meteen weer dood zijn
         self.bird_y = min(self.bird_y, FLOOR_Y)
         self.bird_vy = 0.0
         self.pipes = [Pipe(WIDTH + 200, self.random_gap_y(self.base_gap, level_to_y(0.5)),
                            self.base_gap)]
         self.state = "playing"
-        if self.mode == "flap":
-            # Vanaf waar hij ligt meteen een wipje, op weg naar het midden.
-            # Anders valt hij terug voor je eerste afzet er is.
-            self.base_y = level_to_y(0.5)
-            self._falling = True
-            self._lift_for, self._lift = None, 0.0
-            self.flap(time.monotonic())
+        # Vanaf waar hij ligt meteen een wipje, op weg naar het midden. Anders
+        # valt hij terug voor je eerste afzet er is.
+        self.base_y = level_to_y(0.5)
+        self._takeoff = None
+        self._falling = True
+        now = time.monotonic()
+        self.hop(now, now + self.period)
 
     def begin_run(self, now, pause):
         """Start een beurt. Een nieuwe speler meten we eerst even."""
-        if self.model.reference is not None and pause <= self.same_player:
+        if self.reference is not None and pause <= self.same_player and not self._left_after_death:
             # Dezelfde speler die na game over gewoon doorsprong: die hoeft
             # niet opnieuw in te springen.
             self.reset()
             return
-        self.model.forget()
+        self.reference = None
         self.score = 0
         self.pipes = []
-        self.level_target = 0.5
         self.base_y = level_to_y(0.5)
         self._warmup_heights = []
         self._warmup_started = now
         self.state = "warmup"
 
-    def finish_warmup(self):
-        # De eerste sprong is meestal een aanloopje, die telt niet mee
+    def warmed_up(self):
+        """Genoeg gemeten: je laatste drie sprongen liggen dicht bij elkaar.
+
+        Wie begint, bouwt nog op. Meet je dat mee, dan is je normaal te laag,
+        en stijgt de raaf bij je eerste echte sprongen meteen een flink stuk.
+        Wie wisselvallig blijft springen, wacht niet eindeloos.
+        """
         heights = self._warmup_heights
-        if len(heights) > 2:
-            heights = heights[1:]
+        if len(heights) >= 2 * self.warmup_jumps:
+            return True
+        if len(heights) < self.warmup_jumps:
+            return False
+        last = heights[-3:]
+        return max(last) <= WARMUP_STEADY * median(last) and min(last) * WARMUP_STEADY >= median(last)
+
+    def finish_warmup(self):
+        # De eerste sprongen zijn opbouwen: alleen de laatste drie tellen
+        heights = self._warmup_heights[-3:]
         self._normal.clear()
         self._normal.extend(heights)
         if heights:
-            self.model.reference = median(heights)
-            self.set_toast("jouw normale sprong: %d cm" % round(self.model.reference), 2.5)
+            self.reference = median(heights)
+            self.set_toast("jouw normale sprong: %d cm" % round(self.reference), 2.5)
         else:
-            # Niemand sprong echt: dan maar een gemiddelde volwassene
-            self.model.reference = self.default_reference
+            # Niemand sprong echt: dan maar een gewone sprong op een mini-trampoline
+            self.reference = self.default_reference
         self.reset()
 
     def random_gap_y(self, gap, previous=None):
@@ -323,9 +343,8 @@ class FlappyGame:
         twee keer zo hoog kost een paar stuiters opbouwen. Daarom mag het gat
         maar een beperkt stuk verspringen ten opzichte van de vorige.
         """
-        margin = 90
-        low = margin + gap / 2
-        high = max(low + 1, HEIGHT - GROUND_H - margin - gap / 2)
+        low = self.gap_margin + gap / 2
+        high = max(low + 1, HEIGHT - GROUND_H - self.gap_margin - gap / 2)
         if previous is not None and self.max_gap_step > 0:
             low = max(low, previous - self.max_gap_step)
             high = min(high, previous + self.max_gap_step)
@@ -341,141 +360,150 @@ class FlappyGame:
     def gap(self):
         return max(self.min_gap, self.base_gap - self.gap_shrink * self.score)
 
+    def on_event(self, event):
+        if isinstance(event, Flight):
+            self.on_flight(event)
+        elif isinstance(event, Takeoff):
+            self.on_takeoff(event)
+        elif isinstance(event, Bounce):
+            self.on_bounce(event)
+
     def on_bounce(self, bounce):
-        """Het diepste punt van een landing: je wordt nu gelanceerd."""
+        """Het diepste punt van een landing: je zet af, de raaf begint zijn wipje."""
+        if not bounce.from_air:
+            # opgestapt, of je gewicht verplaatst terwijl je stilstaat
+            self._last_bottom = None
+            return
         now = time.monotonic()
         self.last_activity = now
-        # Alleen vlak na een landing uit de lucht is het een afzet. Opstappen,
-        # of stilstaan en je gewicht verplaatsen, drukt het doek ook in.
-        jumped = self._landed_at is not None and bounce.t - self._landed_at < CONTACT_MAX_S
-        self._landed_at = None
-        self.track_period(bounce.bottom if jumped else None)
-        if self.state not in ("warmup", "playing"):
-            return
-        if self.mode == "flap":
-            if jumped:
-                # vanaf het echte diepste punt, dan loopt het wipje gelijk met jou
-                self.launch(now, min(now, bounce.bottom))
-            return
-        self.last_flap_t = now
-        self.sounds.play("flap")
-        # Hier zit het trucje. Hoe diep je het doek indrukt zegt al hoe hoog je
-        # zo gaat, dus de raaf kan meteen mee omhoog. Wachten op de gemeten
-        # vluchttijd kan pas bij je volgende landing, en dan gaat de raaf
-        # omhoog terwijl jij naar beneden komt.
-        self.last_prediction = self.model.predict(bounce.depth)
-        if self.state == "playing" and self.predict and self.last_prediction is not None:
-            self.level_target = self.model.level(self.last_prediction)
+        self.track_period(bounce.bottom)
+        if self.state in ("warmup", "playing"):
+            # Het wipje begint nu, maar eindigt op het ritme van het echte
+            # diepste punt, dat een meting of twee eerder was. Zo loopt het
+            # gelijk met jou, zonder dat de raaf een stuk omhoog schiet.
+            self.hop(now, max(now + 0.5 * self.period, bounce.bottom + self.period))
 
-    def track_period(self, t):
-        """Hoe lang duurt een sprong bij jou, van afzet tot afzet? None: geen afzet."""
-        if t is not None and self._last_bounce_t is not None and \
-                0.25 <= t - self._last_bounce_t <= 1.5:
+    def track_period(self, bottom):
+        """Hoe lang duurt een sprong bij jou, van diepste punt tot diepste punt?"""
+        if self._last_bottom is not None and 0.25 <= bottom - self._last_bottom <= 1.5:
             # langer is een pauze, geen sprong
-            self.period = t - self._last_bounce_t
-        self._last_bounce_t = t
+            self._intervals.append(bottom - self._last_bottom)
+            self.period = median(self._intervals)
+        self._last_bottom = bottom
 
-    def launch(self, now, start):
-        self.last_flap_t = now
-        self.sounds.play("flap")
-        self.flap(start)
-
-    def flap(self, start):
-        """Een afzet: de raaf begint aan een wipje, net zo lang als jouw sprong.
-
-        Dan is hij op zijn hoogste punt als jij dat bent.
-        """
+    def hop(self, now, end):
+        """Een wipje dat op end eindigt: op zijn hoogst halverwege, als jij."""
         if self._falling:
             # vanaf waar hij nu is verder
             self._falling = False
             self.float_y, self.float_vy = self.bird_y, 0.0
-        self.hop_start = start
-        self._launched = False
+        self.last_flap_t = now
+        self.hop_start, self.hop_end = now, end
 
-    def steer_flap(self, flight):
-        """Geland: de hoogte van de raaf schuift met hoe deze sprong ging.
-
-        Gemeten aan de vluchttijd, en meteen bij het landen. De diepte van het
-        doek bij de afzet zegt te weinig over hoe hoog je gaat.
-        """
-        # wat hij in de lucht al kreeg, niet nog een keer
-        already = self._lift if flight.takeoff == self._lift_for else 0.0
-        self._lift_for, self._lift = None, 0.0
-        self.last_climb = self.climb(flight.height)
-        self.raise_base(self.last_climb - already)
-        if flight.height >= self.model.min_height:
-            self._normal.append(flight.height)
-            self.model.reference = median(self._normal)
+    def on_takeoff(self, takeoff):
+        """Je komt los van het doek. Telt nog niet als springen: dat doet pas
+        de landing, want van het doek stappen lijkt hier ook op."""
+        now = time.monotonic()
+        if self.state not in ("warmup", "playing"):
+            return
+        self.sounds.play("flap")
+        if self._falling:
+            # Los zonder dat we een afzet zagen: de eerste sprong vanuit
+            # stilstaan. Dan nu het wipje, zodat je hem meteen opvangt.
+            self.hop(now, now + self.period)
+        if self.state == "playing":
+            self._takeoff = (takeoff.t, self.base_y)
 
     def lift(self):
         """Hang je langer in de lucht dan normaal, dan stijgt de raaf al mee.
 
         Hoe hoog je gaat is pas bekend als je landt. Maar wie na een normale
         vluchttijd nog in de lucht is, springt hoger dan normaal: minstens
-        g/8 * t^2. Dat stuk krijgt de raaf meteen, niet pas bij het landen.
+        g/8 * t^2. Dat stuk krijgt de raaf meteen. Duurt het langer dan een
+        echte sprong kan, dan is het een meetfout, en gaat hij terug naar waar
+        hij bij het loskomen was.
         """
         flight = self.tracker.in_flight()
-        if flight is None or not self.model.reference:
+        if flight is None or self._takeoff is None or flight[0] != self._takeoff[0]:
             return
-        takeoff, airtime = flight
-        if takeoff != self._lift_for:
-            self._lift_for, self._lift = takeoff, 0.0
-        credit = max(0.0, self.climb(G * airtime * airtime / 8.0))
-        if credit > self._lift:
-            self.raise_base(credit - self._lift)
-            self._lift = credit
-
-    def raise_base(self, px):
-        # niet hoger dan dat het wipje nog onder de bovenkant past
-        self.base_y = max(TOP_Y + self.flap_px, self.base_y - px)
-
-    def climb(self, height):
-        """Hoeveel px een sprong van height cm de raaf hoger brengt (negatief: lager).
-
-        Een verhouding met je normale sprong: twee keer zo hoog is climb_px
-        erbij, half zo hoog climb_px eraf. Zo speelt een kind net zo als een
-        volwassene.
-        """
-        doublings = math.log(max(1.0, height) / self.model.reference, 2)
-        doublings = max(-MAX_CLIMB_DOUBLINGS, min(MAX_CLIMB_DOUBLINGS, doublings))
-        return self.climb_px * math.copysign(abs(doublings) ** self.climb_curve, doublings)
+        at_least = G * flight[1] ** 2 / 8.0
+        if at_least > IMPLAUSIBLE * self.reference:
+            self.set_base(self._takeoff[1])
+            return
+        credit = self.climb(min(at_least, LIFT_MAX * self.reference))
+        self.set_base(self._takeoff[1] - max(0.0, credit))
 
     def on_flight(self, flight):
         """Je bent geland: nu weten we precies hoe hoog de sprong was."""
         now = time.monotonic()
         self.last_activity = now
-        self._landed_at = flight.landing
         # Alleen echte sprongen tellen hier. Wie net op het doek is gestapt en
         # nog stilstaat is geen speler die doorsprong.
         pause, self.last_flight_at = now - self.last_flight_at, now
         self.last_height = flight.height
 
         if self.state == "dead" and (now - self.dead_at) < self.restart_delay:
-            self.model.learn(flight)
             return
         if self.state in ("menu", "dead"):
             self.begin_run(now, pause)
-            self.model.learn(flight)
             return
-
-        self.model.learn(flight)
         if self.state == "warmup":
-            if flight.height >= self.model.min_height:
+            # een sprong vanuit stilstaan is een aanloopje, geen normale sprong
+            if flight.height >= MIN_HEIGHT_CM and not flight.from_standing:
                 self._warmup_heights.append(flight.height)
-            if len(self._warmup_heights) >= self.warmup_jumps:
+            if self.warmed_up():
                 self.finish_warmup()
         elif self.state == "playing":
-            self.run_best_height = max(self.run_best_height, flight.height)
-            if self.mode == "flap":
-                self.steer_flap(flight)
-            elif not self.predict or self.model.spring is None:
-                self.level_target = self.model.level(flight.height)
+            self.steer(flight)
+
+    def steer(self, flight):
+        """Geland: de raaf schuift met hoe hoog deze sprong was, t.o.v. je normale sprong.
+
+        Gemeten aan de vluchttijd. De diepte van het doek bij de afzet zegt te
+        weinig over hoe hoog je gaat.
+        """
+        start = self.base_y
+        if self._takeoff is not None and self._takeoff[0] == flight.takeoff:
+            start = self._takeoff[1]    # wat hij in de lucht al kreeg, telt nu opnieuw
+        self._takeoff = None
+        if flight.height > IMPLAUSIBLE * self.reference:
+            self.set_base(start)
+            self.last_climb = 0.0
+            return
+        self.run_best_height = max(self.run_best_height, flight.height)
+        self.last_climb = self.climb(flight.height)
+        if flight.from_standing:
+            # het aanloopje vanuit stilstaan: wie weer begint, zakt daar niet van
+            self.last_climb = max(0.0, self.last_climb)
+        self.set_base(start - self.last_climb)
+        if flight.height >= MIN_HEIGHT_CM and not flight.from_standing:
+            self._normal.append(flight.height)
+            self.reference = median(self._normal)
+
+    def set_base(self, y):
+        # niet hoger dan dat het wipje nog onder de bovenkant past
+        self.base_y = max(TOP_Y + self.flap_px, y)
+
+    def climb(self, height):
+        """Hoeveel px een sprong van height cm de raaf hoger brengt (negatief: lager).
+
+        Een verhouding met je normale sprong, dus een kind speelt net zo als een
+        volwassene. Tot steady_pct hoger of lager is normaal: je sprong
+        varieert uit zichzelf al zo'n 12%, en daar mag de raaf niet van
+        wegdwalen. Daarboven climb_px per verdubbeling: twee keer zo hoog als
+        normaal is bij 20% marge zo'n 125 px.
+        """
+        doublings = math.log(max(1.0, height) / self.reference, 2)
+        doublings = max(-MAX_CLIMB_DOUBLINGS, min(MAX_CLIMB_DOUBLINGS, doublings))
+        beyond = max(0.0, abs(doublings) - self.steady)
+        return math.copysign(self.climb_px * beyond, doublings)
 
     def die(self):
         if self.state != "playing":
             return
         self.state = "dead"
         self.dead_at = time.monotonic()
+        self._left_after_death = False
         self.bird_vy = 0.0
         self.flash = 1.0
         self.sounds.play("crash")
@@ -530,10 +558,7 @@ class FlappyGame:
 
     def handle_sensor(self, dt):
         for event in self.tracker.feed(self.sensor.drain()):
-            if isinstance(event, Flight):
-                self.on_flight(event)
-            else:
-                self.on_bounce(event)
+            self.on_event(event)
         self.meter_peak = max(self.tracker.depth, self.meter_peak - 60.0 * dt)
         problem = self.sensor.problem
         if problem != self.reported_problem:
@@ -545,63 +570,22 @@ class FlappyGame:
         self.toast = text
         self.toast_until = time.monotonic() + seconds
 
-    @property
-    def bird_draw_y(self):
-        """Waar de raaf nu echt hangt: zijn hoogte plus het wipje van de landing."""
-        since = time.monotonic() - self.last_flap_t
-        # bij flap zit het wipje al in bird_y
-        if self.mode == "level" and 0.0 <= since < HOP_S:
-            return self.bird_y - self.hop_px * math.sin(math.pi * since / HOP_S)
-        return self.bird_y
-
-    def steer(self, dt, now):
-        if now - self.last_activity > self.idle_after:
-            # Er springt niemand meer: de raaf zakt, en onder de 0 raakt hij
-            # de grond.
-            self.level_target = max(-0.3, self.level_target - self.idle_sink * dt)
-        # Een kritisch gedempte veer naar de doelhoogte: zo vlot mogelijk erheen
-        # zonder door te schieten. Na response seconden is hij er voor 95%.
-        omega = 4.74 / self.response
-        target = level_to_y(self.level_target)
-        accel = omega * omega * (target - self.bird_y) - 2.0 * omega * self.bird_vy
-        self.bird_vy += accel * dt
-        self.bird_y += self.bird_vy * dt
-
-    def bounce_coming(self, now):
-        """Net geland: het diepste punt, en dus je afzet, komt er zo aan.
-
-        Dat zien we pas als het doek alweer wat terugveert, tot een tiende
-        seconde na het echte diepste punt.
-        """
-        return self._landed_at is not None and now - self._landed_at < CONTACT_MAX_S
+    def nobody_jumping(self, now):
+        """Springt er niemand meer? Dat weet de tracker: je staat stil op het
+        doek, of er is niemand. Als vangnet: veel te lang geen afzet, terwijl
+        je ook niet in de lucht hangt."""
+        if self.tracker.in_flight() is not None:
+            return False
+        return (self.tracker.standing or self.tracker.empty
+                or now - self.hop_start > FALL_AFTER_PERIODS * self.period)
 
     def fly(self, dt, now):
-        """Flap: een wipje per sprong, bovenop een hoogte die soepel meeschuift."""
-        since = now - self.hop_start
-        flight = self.tracker.in_flight()
-        if flight is not None and flight[0] > self.hop_start and not self._launched:
-            if self._falling:
-                # Los, zonder dat we een afzet zagen: de eerste sprong vanuit
-                # stilstaan, of een trage afzet. Dan nu het wipje, zodat je hem
-                # meteen opvangt.
-                self.launch(now, now)
-            else:
-                self._launch_delay += 0.3 * (flight[0] - self.hop_start - self._launch_delay)
-            self._launched = True
-        if not self._falling:
-            # ruim na wanneer je normaal loskomt, plus twee metingen om het te zien
-            if not self._launched and since > 1.3 * self._launch_delay + 0.1:
-                # Wel ingedrukt, niet losgekomen: je bent blijven staan. Het
-                # wipje houdt op, en hij zakt verder vanaf waar hij nu is.
-                self._falling = True
-                self.float_y, self.float_vy = self.bird_y, min(0.0, self.bird_vy)
-            elif since >= self.period and flight is None and not self.bounce_coming(now):
-                # Het wipje is klaar en er komt geen afzet: meteen gaan zakken,
-                # rustig op gang. Hang je nog in de lucht, dan spring je hoger
-                # dan de vorige keer, en ben je net geland, dan zet je zo af:
-                # dan wacht hij.
-                self._falling = True
-                self.float_vy = max(0.0, self.float_vy)
+        """Een wipje per sprong, bovenop een hoogte die soepel meeschuift."""
+        if not self._falling and self.nobody_jumping(now):
+            # Blijven staan, of van het doek af: het wipje houdt op, en hij zakt
+            # vanaf waar hij nu is.
+            self._falling = True
+            self.float_y, self.float_vy = self.bird_y, min(0.0, self.bird_vy)
         if self._falling:
             if self.float_vy < 0.0:
                 # Nog aan het stijgen van zijn laatste wipje: uitstijgen zoals
@@ -616,7 +600,8 @@ class FlappyGame:
             if self.state == "playing":
                 self.base_y = max(self.base_y, self.float_y)
             return
-        # Dezelfde veer als bij level, maar dan naar base_y
+        # Een kritisch gedempte veer naar base_y: zo vlot mogelijk erheen zonder
+        # door te schieten. Na response seconden is hij er voor 95%.
         omega = 4.74 / self.response
         accel = omega * omega * (self.base_y - self.float_y) - 2.0 * omega * self.float_vy
         self.float_vy += accel * dt
@@ -624,11 +609,12 @@ class FlappyGame:
         # Een parabool: omhoog als jij omhoog gaat, omlaag als jij valt. Duurt
         # deze sprong langer dan de vorige, dan wacht hij onderaan op je
         # afzet: harder springen mag hem nooit eerst laten zakken.
-        s = min(1.0, since / self.period)
+        span = self.hop_end - self.hop_start
+        s = min(1.0, (now - self.hop_start) / span)
         self.bird_y = self.float_y - 4.0 * self.flap_px * s * (1.0 - s)
         self.bird_vy = self.float_vy
         if s < 1.0:
-            self.bird_vy -= 4.0 * self.flap_px * (1.0 - 2.0 * s) / self.period
+            self.bird_vy -= 4.0 * self.flap_px * (1.0 - 2.0 * s) / span
 
     def update(self, dt):
         now = time.monotonic()
@@ -640,7 +626,16 @@ class FlappyGame:
             self.bird_y = 566 + 14 * math.sin(now * 3.0)
             return
 
+        # Van het doek stappen lijkt voor de sensor op een sprong: daarom op
+        # hoe lang het doek vrij hangt, niet op of er iemand in de lucht is.
+        if self.tracker.on_mat:
+            self._free_since = None
+        elif self._free_since is None:
+            self._free_since = now
+
         if self.state == "dead":
+            if self._free_since is not None and now - self._free_since > LEFT_MAT_S:
+                self._left_after_death = True
             self.bird_vy = min(700.0, self.bird_vy + 1800.0 * dt)
             self.bird_y = min(GROUND_Y, self.bird_y + self.bird_vy * dt)
             if now - max(self.dead_at, self.last_activity) > BACK_TO_MENU_S:
@@ -648,12 +643,9 @@ class FlappyGame:
                 self.pipes = []
             return
 
-        if self.mode == "flap":
-            if self.state == "playing":
-                self.lift()
-            self.fly(dt, now)
-        else:
-            self.steer(dt, now)
+        if self.state == "playing":
+            self.lift()
+        self.fly(dt, now)
 
         if self.state == "warmup":
             # Tijdens het meten geen pijpen en niet doodgaan: je bent nog aan
@@ -687,8 +679,6 @@ class FlappyGame:
             self.die()
             return
 
-        # Het wipje bij een landing telt niet mee voor botsingen: je zou anders
-        # een toren raken die je met je sprong wel haalde.
         bird_rect = pygame.Rect(0, 0, BIRD_R * 2 - 8, BIRD_R * 2 - 8)
         bird_rect.center = (BIRD_X, int(self.bird_y))
         for pipe in self.pipes:
@@ -758,8 +748,7 @@ class FlappyGame:
         if rotated is None:
             rotated = pygame.transform.rotate(self.bird_frames[frame], key[1] * 5.0)
             self._rotated[key] = rotated
-        y = self.bird_y if self.state == "menu" else self.bird_draw_y
-        screen.blit(rotated, rotated.get_rect(center=(BIRD_X, int(y))))
+        screen.blit(rotated, rotated.get_rect(center=(BIRD_X, int(self.bird_y))))
 
     def _text(self, screen, font, text, center, color=None, shadow=True):
         color = self.theme.text if color is None else color
@@ -793,9 +782,7 @@ class FlappyGame:
         self._text(screen, self.font_big, self.theme.title, (WIDTH // 2, rect.top + 66))
         prompt = "SPATIE om te gaan springen" if self.simulated else "SPRING om te starten"
         self._text(screen, self.font, prompt, (WIDTH // 2, rect.top + 130))
-        uitleg = ("harder springen is stijgen, zachter springen is zakken" if self.mode == "flap"
-                  else "hoe hoger je springt, hoe hoger de raaf vliegt")
-        self._text(screen, self.font_small, uitleg,
+        self._text(screen, self.font_small, "hoger springen is stijgen, lager springen is zakken",
                    (WIDTH // 2, rect.top + 170), self.theme.text_dim, False)
         how = ("simulatie: spatie = springen, pijltjes = hoger / lager" if self.simulated
                else "een sensor onder het doek meet hoe hoog je springt")
@@ -848,30 +835,19 @@ class FlappyGame:
             self._text(screen, self.font, prompt, (WIDTH // 2, rect.top + 258))
 
     def draw_debug(self, screen):
-        tracker, sensor, model = self.tracker, self.sensor, self.model
+        tracker, sensor = self.tracker, self.sensor
         now = time.monotonic()
         rust = "-" if tracker.baseline is None else "%.1f cm" % tracker.baseline
+        zetje = "-" if self.last_climb is None else "%+.0f px" % self.last_climb
+        staat = "stilstaan" if tracker.standing else "leeg" if tracker.empty else ""
         lines = [
             "invoer: %s" % sensor.describe(),
             "fps: %d   sprongen/min: %.0f" % (self.clock.get_fps(), tracker.jumps_per_minute(now)),
             "doek: %s in rust   metingen %d, mislukt %d" % (rust, sensor.pings, sensor.misses),
+            "sprong: %s   zetje: %s" % (cm(self.last_height), zetje),
+            "normaal: %s   ritme: %.2f s   %s" % (cm(self.reference), self.period, staat),
+            "hoogte: %.2f   na deze sprong: %.2f" % (y_to_level(self.bird_y), y_to_level(self.base_y)),
         ]
-        if self.mode == "flap":
-            zetje = "-" if self.last_climb is None else "%+.0f px" % self.last_climb
-            lines += [
-                "sprong: %s   zetje: %s" % (cm(self.last_height), zetje),
-                "normaal: %s   ritme: %.2f s" % (cm(model.reference), self.period),
-                "hoogte: %.2f   na deze sprong: %.2f   flap" % (y_to_level(self.bird_y),
-                                                              y_to_level(self.base_y)),
-            ]
-        else:
-            lines += [
-                "sprong: %s   voorspeld: %s" % (cm(self.last_height), cm(self.last_prediction)),
-                "normaal: %s   veer c: %s" % (cm(model.reference),
-                                              "-" if model.spring is None else "%.3f" % model.spring),
-                "hoogte: %.2f   doel: %.2f   %s" % (y_to_level(self.bird_y), self.level_target,
-                                                    "voorspellen" if self.predict else "meten"),
-            ]
 
         rect = pygame.Rect(0, 0, 500, 68 + 24 * len(lines))
         rect.bottomleft = (24, HEIGHT - 24)

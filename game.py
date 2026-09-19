@@ -70,12 +70,7 @@ def main(argv=None):
     print("  invoer     : %s" % sensor.describe())
     print("  landing    : doek %.1f cm dieper dan in rust (contact vanaf %.1f cm)"
           % (tracker.min_bounce_cm, tracker.contact_cm))
-    if config.get("control.mode", "flap") == "level":
-        besturing = "level, %s" % ("op het diepste punt voorspellen" if config.get("control.predict", True)
-                                   else "op de gemeten sprong")
-    else:
-        besturing = "flap: elke sprong een wipje, harder is stijgen, zachter is zakken"
-    print("  besturing  : %s" % besturing)
+    print("  besturing  : elke sprong een wipje, hoger springen is stijgen, lager is zakken")
     print("  thema      : %s" % config.get("display.theme"))
     print("  toetsen    : D = meter, F = volledig scherm, Esc = stoppen")
     if forced_window:

@@ -12,9 +12,8 @@ import argparse
 import sys
 import time
 
-from jump.bounce import Flight, make_tracker
+from jump.bounce import Flight, make_tracker, median
 from jump.config import Config
-from jump.height import JumpModel, median
 from jump.sensors import create_sensor
 
 CLEAR = "\033[2K\r"
@@ -47,29 +46,23 @@ def live(config, backend):
     print("Live meter - spring maar. Stoppen met Ctrl-C.\n")
     sensor = make_sensor(config, backend)
     tracker = make_tracker(config)
-    model = JumpModel(height_range=config.get("control.height_range", 2.0))
     print("  per sprong: hoe hoog (uit de vluchttijd). Daarop stuurt de raaf.")
-    print("  'voorspeld' is wat hij op het diepste punt van de afzet al dacht; dat")
-    print("  gebruikt alleen control.mode level met predict aan.\n")
+    print("  Achteraan: hoe snel het doek je lanceerde, en welke hoogte dat voorspelt.\n")
 
     flights = []
-    errors = []            # voorspeld uit de diepte, min gemeten
     speed_errors = []      # voorspeld uit de afzetsnelheid, min gemeten
-    prediction = None
     last_draw = 0.0
     try:
         while not wants_quit(sensor):
             for event in tracker.feed(sensor.drain()):
                 if not isinstance(event, Flight):
-                    prediction = model.predict(event.depth)
                     continue
                 flights.append(event)
                 line = "  sprong %-3d %4.0f cm hoog   vlucht %.2fs   afzet %4.1f cm diep" % (
                     len(flights), event.height, event.duration, event.depth)
-                if prediction is not None:
-                    errors.append(prediction - event.height)
-                    line += "   voorspeld %3.0f cm" % prediction
-                if event.speed:
+                if event.from_standing:
+                    line += "   (vanuit stilstaan)"
+                elif event.speed:
                     line += "   afzet %3.0f cm/s" % event.speed
                     fit = speed_fit(flights[:-1])
                     if fit is not None:
@@ -77,8 +70,6 @@ def live(config, backend):
                         speed_errors.append(guess - event.height)
                         line += " -> %3.0f cm" % guess
                 sys.stdout.write(CLEAR + line + "\n")
-                model.learn(event)
-                prediction = None
 
             now = time.monotonic()
             if now - last_draw >= 0.05 and sensor.problem:
@@ -88,10 +79,11 @@ def live(config, backend):
             elif now - last_draw >= 0.05:
                 last_draw = now
                 afstand = "  -  " if sensor.distance is None else "%5.1f" % sensor.distance
+                staat = ("STAAT STIL" if tracker.standing else
+                         "OP DOEK   " if tracker.on_mat else "vrij      ")
                 line = "%s diepte %5.1f cm  doek %s cm  %s  mislukt %d/%d" % (
                     bar(tracker.depth, 40.0, marker=tracker.min_bounce_cm), tracker.depth,
-                    afstand, "OP DOEK" if tracker.on_mat else "vrij   ",
-                    sensor.misses, sensor.pings)
+                    afstand, staat, sensor.misses, sensor.pings)
                 sys.stdout.write(CLEAR + line)
                 sys.stdout.flush()
             time.sleep(0.005)
@@ -99,7 +91,7 @@ def live(config, backend):
         pass
     finally:
         sensor.stop()
-        summary(flights, errors, speed_errors, model, sensor, tracker)
+        summary(flights, speed_errors, sensor, tracker)
 
 
 def speed_fit(flights):
@@ -108,11 +100,12 @@ def speed_fit(flights):
     Voor een vrije worp is a = 1/2g. Het doek laat je net wat anders los dan
     het midden van het doek beweegt, dus we leren a liever dan hem aan te nemen.
     """
-    ratios = [f.height / f.speed ** 2 for f in flights if f.speed and f.height >= 3.0]
+    ratios = [f.height / f.speed ** 2 for f in flights
+              if f.speed and f.height >= 3.0 and not f.from_standing]
     return median(ratios) if len(ratios) >= 2 else None
 
 
-def summary(flights, errors, speed_errors, model, sensor, tracker):
+def summary(flights, speed_errors, sensor, tracker):
     print("\n\nKlaar. %d sprongen gezien." % len(flights))
     if sensor.pings:
         share = 100.0 * sensor.misses / sensor.pings
@@ -128,18 +121,8 @@ def summary(flights, errors, speed_errors, model, sensor, tracker):
         return
     print("  spronghoogte: meestal %.0f cm, van %.0f tot %.0f cm"
           % (median(heights), min(heights), max(heights)))
-    if model.spring is not None:
-        print("  veer van het doek voor jou: c = %.3f per cm" % model.spring)
-    if len(errors) >= 3:
-        # De eerste paar voorspellingen zijn nog op weinig geleerd
-        rest = [abs(e) for e in errors[2:]] or [abs(e) for e in errors]
-        miss = median(rest)
-        print("  voorspelling op het diepste punt: meestal %.0f cm ernaast (%.0f%%)"
-              % (miss, 100.0 * miss / max(1.0, median(heights))))
-        if miss > 0.25 * median(heights):
-            print("  Dat is te grof om op te sturen. Voor control.mode level: zet")
-            print("  control.predict op false. Flap stuurt altijd op de echte hoogte.")
     if len(speed_errors) >= 3:
+        # De eerste paar voorspellingen zijn nog op weinig geleerd
         rest = [abs(e) for e in speed_errors[2:]] or [abs(e) for e in speed_errors]
         miss = median(rest)
         print("  voorspelling uit de afzetsnelheid: meestal %.0f cm ernaast (%.0f%%)"

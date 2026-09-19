@@ -7,18 +7,23 @@ Daar halen we uit:
   diepte        hoeveel cm het doek daar nu onder hangt
   Bounce        het diepste punt van een landing: het doek veert terug en je
                 wordt gelanceerd. Draagt mee hoe diep het ging.
+  Takeoff       je komt los van het doek.
   Flight        een hele sprong, van loskomen tot weer landen. De vluchttijd
                 zegt precies hoe hoog je was, en dat hangt niet af van hoe
                 zwaar je bent of hoe slap het doek is.
+  standing      er staat iemand stil op het doek.
 
 Vrij van pygame en GPIO, zodat het los te testen is.
 """
 
 from collections import deque
 
-from .height import median
-
 G = 981.0   # cm/s^2
+
+
+def median(values):
+    ordered = sorted(values)
+    return ordered[len(ordered) // 2] if ordered else None
 
 
 class Sample:
@@ -34,17 +39,35 @@ class Bounce:
 
     t is wanneer het gezien werd: pas als het doek alweer wat terugveert.
     bottom is wanneer het doek echt het diepst was, een meting of twee eerder.
+    from_air: je kwam uit de lucht, dus je zet nu af voor een volgende sprong.
+    Zo niet, dan stapte je op, of verplaats je je gewicht terwijl je stilstaat.
     """
 
-    __slots__ = ("t", "depth", "bottom")
+    __slots__ = ("t", "depth", "bottom", "from_air")
 
-    def __init__(self, t, depth, bottom=None):
+    def __init__(self, t, depth, bottom=None, from_air=True):
         self.t = t
         self.depth = depth
         self.bottom = t if bottom is None else bottom
+        self.from_air = from_air
 
     def __repr__(self):
         return "Bounce(t=%.3f, depth=%.1f, bottom=%.3f)" % (self.t, self.depth, self.bottom)
+
+
+class Takeoff:
+    """Je komt los van het doek.
+
+    from_standing: je stond stil, of stapte net op, en zette vanuit stilstand
+    af. Die eerste sprong is een aanloopje, geen bedoeling om te zakken.
+    """
+
+    __slots__ = ("t", "speed", "from_standing")
+
+    def __init__(self, t, speed, from_standing=False):
+        self.t = t
+        self.speed = speed
+        self.from_standing = from_standing
 
 
 class Flight:
@@ -53,15 +76,17 @@ class Flight:
     depth is hoe diep de afzet ging waarmee deze sprong begon, speed hoe snel
     het doek vlak voor het loskomen omhoog kwam (cm/s). Met die snelheid ga
     je de lucht in: h = v^2 / 2g. Alleen gemeten, nog niet gebruikt.
+    from_standing: zie Takeoff.
     """
 
-    __slots__ = ("takeoff", "landing", "depth", "speed")
+    __slots__ = ("takeoff", "landing", "depth", "speed", "from_standing")
 
-    def __init__(self, takeoff, landing, depth, speed=None):
+    def __init__(self, takeoff, landing, depth, speed=None, from_standing=False):
         self.takeoff = takeoff
         self.landing = landing
         self.depth = depth
         self.speed = speed
+        self.from_standing = from_standing
 
     @property
     def duration(self):
@@ -112,6 +137,9 @@ class BounceTracker:
     VIBRATION_S = 0.3       # natrillen komt binnen zoveel na het loskomen
     VIBRATION_SHARE = 0.4   # en blijft ondieper dan dit deel van de afzet
     HISTORY = 5             # zoveel laatste metingen bewaren we voor het loskomen
+    STILL = 4               # zoveel metingen binnen release_cm: je staat stil
+    STANDING_REST_S = 30.0  # zo lang telt stilstaan niet mee voor de rustafstand
+    REST_MIN_SAMPLES = 150  # en de rust wordt nooit over minder metingen bepaald
 
     def __init__(self, contact_cm=3.0, release_cm=1.5, min_bounce_cm=4.0):
         self.contact_cm = float(contact_cm)
@@ -139,9 +167,13 @@ class BounceTracker:
         self._peak = 0.0
         self._peak_t = None
         self._landed = False        # deze indruk is diep genoeg voor een landing
+        self._from_air = False      # en je kwam uit de lucht, niet opgestapt
+        self._stood = False         # je stond even stil in deze indruk
         self._bottom_sent = False
-        self._takeoff = None        # (tijd, afzetdiepte, snelheid) van de laatste echte afzet
+        self._takeoff = None        # (tijd, afzetdiepte, snelheid, vanuit stilstand)
         self._free_t = None         # laatste meting waarop het doek zeker vrij hing
+        self.standing = False       # er staat nu iemand stil op het doek
+        self._standing_since = None
 
     def feed(self, samples):
         """Verwerk metingen (cm tot het doek), geef Bounce en Flight terug.
@@ -195,6 +227,7 @@ class BounceTracker:
         prev = self._hist[-1] if self._hist else None
         self._hist.append(now)
         self.depth = depth
+        self._track_standing(t)
 
         if not self.on_mat:
             if depth <= self.release_cm:
@@ -206,6 +239,8 @@ class BounceTracker:
             self._touch_t = None
             self._peak, self._peak_t = depth, t
             self._landed = False
+            self._from_air = False
+            self._stood = False
             self._bottom_sent = False
         elif self._touch_t is None:
             self._touch_t = self._estimate_touch(now)
@@ -222,12 +257,13 @@ class BounceTracker:
             self._landed = True
             self.landings.append(self._touch_t)
             if self._takeoff is not None:
-                takeoff_t, takeoff_depth, speed = self._takeoff
-                flight = Flight(takeoff_t, self._touch_t, takeoff_depth, speed)
+                takeoff_t, takeoff_depth, speed, from_standing = self._takeoff
+                flight = Flight(takeoff_t, self._touch_t, takeoff_depth, speed, from_standing)
                 if flight.duration > self.MAX_FLIGHT_S:
                     self.rejected += 1
                 else:
                     self.last_flight = flight
+                    self._from_air = True
                     events.append(flight)
             self._takeoff = None
 
@@ -240,7 +276,9 @@ class BounceTracker:
                 if not self._bottom_sent:
                     self._emit_bottom(t, events)
                 takeoff, speed = self._estimate_takeoff()
-                self._takeoff = (takeoff, self._peak, speed)
+                from_standing = self._stood or not self._from_air
+                self._takeoff = (takeoff, self._peak, speed, from_standing)
+                events.append(Takeoff(takeoff, speed, from_standing))
 
     def _landing_depth(self):
         """Hoe diep moet het doek nu zakken om als landing te tellen?
@@ -276,13 +314,23 @@ class BounceTracker:
         van de tijd vrij, dus dat klopt ook dan. Zo loopt de rust mee als de
         sensor verschuift of langzaam wegzakt, zonder er ooit naar te vragen.
 
-        Een uitzondering is iemand die langer dan acht seconden stilstaat: dan
-        lijkt dat de rust. Gaat die springen, dan hangt het vrije doek
-        opeens verder weg, en daarvoor is de tweede regel: een derde seconde
-        verder weg dan rust betekent dat de rust niet klopte.
+        Iemand die stilstaat telt niet mee, anders is dat na acht seconden de
+        rust: wie daarna gaat springen, wordt verkeerd gemeten. Staat er langer
+        dan STANDING_REST_S iets stil, dan is het geen mens maar is de sensor
+        verschoven, en telt het wel.
+
+        Hing het doek toch verder weg dan rust (bijvoorbeeld omdat er bij het
+        opstarten al iemand op stond), dan is er de tweede regel: een derde
+        seconde verder weg dan rust betekent dat de rust niet klopte.
         """
+        if self.standing and t - self._standing_since < self.STANDING_REST_S:
+            return
         self._recent.append((t, value))
-        while t - self._recent[0][0] > self.REST_WINDOW_S:
+        # Nooit minder dan REST_MIN_SAMPLES: na een tijd stilstaan zijn de
+        # oude metingen op tijd verlopen, en dan zou die ene meting waarop
+        # iemand even niet stil leek te staan de rust bepalen.
+        while len(self._recent) > self.REST_MIN_SAMPLES and \
+                t - self._recent[0][0] > self.REST_WINDOW_S:
             self._recent.popleft()
 
         if value > self.baseline + self.release_cm:
@@ -353,9 +401,37 @@ class BounceTracker:
             return None      # eraf gestapt, of een gemiste landing
         return takeoff, max(0.0, airtime)
 
+    def _track_standing(self, t):
+        """Staat er iemand stil op het doek? Een paar metingen vlak bij elkaar.
+
+        Onderin een sprong staat het doek ook even bijna stil, maar vier
+        metingen (een tiende seconde) is daar te lang voor. Op een stug doek
+        zakt iemand die stilstaat maar net verder dan contact_cm: daarom telt
+        het gemiddelde, niet elke meting. Een verschoven sensor waardoor het
+        vrije doek net boven release_cm hangt, is zo geen stilstaand mens.
+        """
+        depths = [d for _, d in self._hist][-self.STILL:]
+        still = (self.on_mat and len(depths) == self.STILL
+                 and sum(depths) / self.STILL >= self.contact_cm
+                 and max(depths) - min(depths) <= self.release_cm)
+        # Sinds wanneer je stilstaat, zolang je op het doek blijft: even
+        # bewegen zet die klok niet terug.
+        if not self.on_mat:
+            self._standing_since = None
+        elif still and self._standing_since is None:
+            self._standing_since = t
+        self.standing = still
+        if still:
+            self._stood = True
+
+    @property
+    def empty(self):
+        """Er staat niemand op het doek, en er is ook niemand midden in een sprong."""
+        return not self.on_mat and self.in_flight() is None
+
     def _emit_bottom(self, t, events):
         self._bottom_sent = True
-        self.last_bounce = Bounce(t, self._peak, self._peak_t)
+        self.last_bounce = Bounce(t, self._peak, self._peak_t, self._from_air)
         events.append(self.last_bounce)
 
     def jumps_per_minute(self, now, window=10.0):
