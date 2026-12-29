@@ -4,7 +4,7 @@
     "backend": "ultrasonic",
     "_backend_options": "ultrasonic (HY-SRF05 onder het doek) | sim (gesimuleerde springer: spatie en pijltjes, om zonder trampoline te testen)",
     "ultrasonic": {
-      "_comment": "HY-SRF05 (of HC-SR04) op de grond onder het midden van het doek, kijkend omhoog. ECHO geeft 5V: altijd via een spanningsdeler naar de Pi, zie de README.",
+      "_comment": "HY-SRF05 (of HC-SR04) op de grond onder het midden van het doek, kijkend omhoog. ECHO geeft 5V: altijd via een spanningsdeler naar de Pi, zie docs/uitleg.md.",
       "trigger_pin": 23,
       "_trigger_pin_comment": "BCM nummer. GPIO23 = fysieke pin 16.",
       "echo_pin": 24,

@@ -1260,6 +1260,7 @@ class HighscoreTest(unittest.TestCase):
                 self.assertEqual(flappy.load_highscore(), (7, None, 0))
 
 
+@unittest.skipUnless(flappy, "pygame niet geinstalleerd")
 class PixelFontTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
